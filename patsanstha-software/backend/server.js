@@ -47,7 +47,7 @@ app.get('/api/accounts', async (req, res) => {
   }
 });
 
-// ४. नवीन खाते उघडणे
+// ४. नवीन खाते उघडणे (सुधारित लेजर प्रकारांसह)
 app.post('/api/accounts', async (req, res) => {
   try {
     const { member_id, account_type, interest_rate, initial_deposit } = req.body;
@@ -73,7 +73,7 @@ app.post('/api/accounts', async (req, res) => {
   }
 });
 
-// ५. खात्यात जमा / नावे करणे
+// ५. खात्यात जमा / नावे करणे (Select Ledger & Credit/Debit)
 app.post('/api/transactions', async (req, res) => {
   try {
     const { account_id, transaction_type, amount, payment_mode, collected_by, remarks } = req.body;
@@ -177,6 +177,7 @@ app.post('/api/loans/:id/pay', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
 // १०. लॉगिन API (Admin, Manager, Clerk, Cashier)
 app.post('/api/login', async (req, res) => {
   try {
@@ -217,6 +218,7 @@ app.post('/api/users', async (req, res) => {
     res.status(500).json({ error: 'हे युजरनेम आधीच अस्तित्वात आहे!' });
   }
 });
+
 // १३. स्टाफ युजर डिलीट करणे (फक्त Admin साठी)
 app.delete('/api/users/:id', async (req, res) => {
   try {
@@ -227,21 +229,22 @@ app.delete('/api/users/:id', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-// १४. Day Book (तारखेनुसार दैनंदिन जमा-खर्च अहवाल)
+
+// १४. रोजकीर्द (Day Book) डेटा मिळवणे (भारतीय प्रमाणवेळेनुसार)
 app.get('/api/daybook', async (req, res) => {
   try {
-    const { date } = req.query; // YYYY-MM-DD
-    const targetDate = date || new Date().toISOString().split('T')[0];
+    const { date } = req.query; 
+    if (!date) return res.status(400).json({ error: 'तारीख देणे आवश्यक आहे!' });
 
-    const result = await pool.query(`
-      SELECT t.*, a.account_number, a.account_type, m.full_name 
-      FROM transactions t
-      JOIN accounts a ON t.account_id = a.account_id
-      JOIN members m ON a.member_id = m.member_id
-      WHERE DATE(t.transaction_date AT TIME ZONE 'Asia/Kolkata') = $1
-      ORDER BY t.transaction_id ASC
-    `, [targetDate]);
-
+    const result = await pool.query(
+      `SELECT t.*, a.account_number, a.account_type, m.full_name 
+       FROM transactions t
+       JOIN accounts a ON t.account_id = a.account_id
+       JOIN members m ON a.member_id = m.member_id
+       WHERE (t.transaction_date TIMEZONE 'Asia/Kolkata')::date = $1::date
+       ORDER BY t.transaction_id ASC`,
+      [date]
+    );
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -250,5 +253,5 @@ app.get('/api/daybook', async (req, res) => {
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
-  console.log(`सर्व्हर पोर्ट ${PORT} वर सुरू झाला आहे...`);
+  console.log(`सावता CBS बॅकएंड सर्व्हर पोर्ट ${PORT} वर सुरू झाला आहे...`);
 });
