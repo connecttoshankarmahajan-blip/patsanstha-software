@@ -468,7 +468,64 @@ function App() {
           </table>
         </div>
       )}
+      {/* टॅब: रोजकीर्द (Day Book) */}
+      {activeTab === 'daybook' && allowedTabs.includes('daybook') && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', background: '#f4f4f4', padding: '15px', borderRadius: '8px', marginBottom: '20px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <label><strong>तारीख निवडा:</strong></label>
+              <input
+                type="date"
+                value={daybookDate}
+                onChange={(e) => setDaybookDate(e.target.value)}
+                style={{ padding: '8px', borderRadius: '5px', border: '1px solid #ccc' }}
+              />
+            </div>
+            <button onClick={printDaybook} style={{ padding: '10px 16px', background: '#28a745', color: 'white', border: 'none', borderRadius: '5px', fontWeight: 'bold', cursor: 'pointer' }}>
+              🖨️ Day Book प्रिंट काढा
+            </button>
+          </div>
 
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '20px' }}>
+            <div style={{ background: '#28a745', color: 'white', padding: '14px', borderRadius: '8px' }}>
+              <div style={{ fontSize: '13px' }}>एकूण जमा (Total Credit)</div>
+              <div style={{ fontSize: '22px', fontWeight: 'bold' }}>₹ {dayCredit.toLocaleString('en-IN')}</div>
+            </div>
+            <div style={{ background: '#dc3545', color: 'white', padding: '14px', borderRadius: '8px' }}>
+              <div style={{ fontSize: '13px' }}>एकूण नावे (Total Debit)</div>
+              <div style={{ fontSize: '22px', fontWeight: 'bold' }}>₹ {dayDebit.toLocaleString('en-IN')}</div>
+            </div>
+            <div style={{ background: '#007bff', color: 'white', padding: '14px', borderRadius: '8px' }}>
+              <div style={{ fontSize: '13px' }}>निव्वळ शिल्लक (Net Cash)</div>
+              <div style={{ fontSize: '22px', fontWeight: 'bold' }}>₹ {(dayCredit - dayDebit).toLocaleString('en-IN')}</div>
+            </div>
+          </div>
+
+          <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ background: '#343a40', color: 'white' }}>
+                <th>अ.क्र.</th><th>खाते क्र.</th><th>सभासद नाव</th><th>तपशील</th><th>जमा (Credit)</th><th>नावे (Debit)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {daybookList.length === 0 ? (
+                <tr><td colSpan="6" style={{ textAlign: 'center', padding: '15px' }}>या तारखेला कोणताही व्यवहार झालेला नाही.</td></tr>
+              ) : (
+                daybookList.map((t, index) => (
+                  <tr key={t.transaction_id}>
+                    <td>{index + 1}</td>
+                    <td>{t.account_number}</td>
+                    <td>{t.full_name}</td>
+                    <td>{t.remarks || t.account_type}</td>
+                    <td style={{ color: 'green', fontWeight: 'bold' }}>{t.transaction_type === 'CREDIT' ? `₹ ${t.amount}` : '-'}</td>
+                    <td style={{ color: 'red', fontWeight: 'bold' }}>{t.transaction_type === 'DEBIT' ? `₹ ${t.amount}` : '-'}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
       {/* टॅब ५: स्टाफ मॅनेजमेंट (फक्त Admin साठी) */}
       {activeTab === 'staff' && currentUser.role === 'ADMIN' && (
         <div>
