@@ -36,10 +36,10 @@ function App() {
 
   // रोलनुसार उपलब्ध टॅब्स ठरवणे
   const getAllowedTabs = (role) => {
-    if (role === 'ADMIN') return ['members', 'accounts', 'transactions', 'loans', 'staff'];
-    if (role === 'MANAGER') return ['members', 'accounts', 'transactions', 'loans'];
+    if (role === 'ADMIN') return ['members', 'accounts', 'transactions', 'daybook', 'loans', 'staff'];
+    if (role === 'MANAGER') return ['members', 'accounts', 'transactions', 'daybook', 'loans'];
     if (role === 'CLERK') return ['members', 'accounts'];
-    if (role === 'CASHIER') return ['transactions', 'loans'];
+    if (role === 'CASHIER') return ['transactions', 'daybook', 'loans'];
     return [];
   };
 
@@ -66,6 +66,19 @@ function App() {
     }
   };
 
+  // 🌍 भारतीय प्रमाणवेळेनुसार (IST) तारीख DD-MM-YYYY फॉरमॅटमध्ये मिळवणे
+  const getTodayIST = () => {
+    return new Date().toLocaleDateString('en-GB', { 
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric'
+    }).replace(/\//g, '-');
+  };
+
+  // 🔄 तारीख स्टेट आणि स्वयंचलित बदल लॉजिक
+  const [todayDisplayDate, setTodayDisplayDate] = useState(getTodayIST());
+
   useEffect(() => {
     if (currentUser) {
       const allowed = getAllowedTabs(currentUser.role);
@@ -76,6 +89,18 @@ function App() {
     }
   }, [currentUser]);
 
+  // ⏱️ दर सेकंदाला वेळ तपासून रात्री १२ वाजता तारीख ऑटो अपडेट करणे
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const latestDate = getTodayIST();
+      if (latestDate !== todayDisplayDate) {
+        setTodayDisplayDate(latestDate);
+        setDaybookDate(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }));
+        fetchAllData(); 
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [todayDisplayDate]);
   const handleLogin = async (e) => {
     e.preventDefault();
     try {
@@ -91,13 +116,39 @@ function App() {
   const handleLogout = () => {
     setCurrentUser(null);
     localStorage.removeItem('patsanstha_user');
-  };// डॅशबोर्ड हिशोब
+  };
+
+  // 📒 डॅशबोर्ड हिशोब
   const totalShareCapital = members.reduce((sum, m) => sum + parseFloat(m.share_capital || 0), 0);
   const totalDeposits = accounts.reduce((sum, a) => sum + parseFloat(a.balance || 0), 0);
   const totalLoanBalance = loans.reduce((sum, l) => sum + parseFloat(l.remaining_balance || 0), 0);
-  const todayStr = new Date().toDateString();
+  
+  // 📅 आज गोळा झालेली एकूण जमा रक्कम (CREDIT)
   const todayCollection = transactions
-    .filter((t) => t.transaction_type === 'CREDIT' && new Date(t.transaction_date).toDateString() === todayStr)
+    .filter((t) => {
+      if (t.transaction_type !== 'CREDIT') return false;
+      const txnDateIST = new Date(t.transaction_date).toLocaleDateString('en-GB', { 
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric'
+      }).replace(/\//g, '-');
+      return txnDateIST === todayDisplayDate;
+    })
+    .reduce((sum, t) => sum + parseFloat(t.amount || 0), 0);
+
+  // 💸 आज झालेली एकूण नावे/खर्च रक्कम (DEBIT)
+  const todayDebitTotal = transactions
+    .filter((t) => {
+      if (t.transaction_type !== 'DEBIT') return false;
+      const txnDateIST = new Date(t.transaction_date).toLocaleDateString('en-GB', { 
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric'
+      }).replace(/\//g, '-');
+      return txnDateIST === todayDisplayDate;
+    })
     .reduce((sum, t) => sum + parseFloat(t.amount || 0), 0);
 
   // सर्च फिल्टर
@@ -183,7 +234,101 @@ function App() {
     }
   };
 
-  // जर लॉगिन केलेले नसेल तर लॉगिन स्क्रीन दाखवा
+  const handleDeleteStaff = async (id) => {
+    if (!window.confirm('तुम्हाला हा स्टाफ युजर कायमचा काढायचा आहे का?')) return;
+    try {
+      await axios.delete(`${API_URL}/api/users/${id}`);
+      alert('स्टाफ युजर काढला गेला!');
+      fetchAllData();
+    } catch (err) {
+      alert('डिलीट करताना त्रुटी आली!');
+    }
+  };
+
+  const printReceipt = (t) => {
+    const w = window.open('', '_blank', 'width=420,height=550');
+    w.document.write(`
+      <div style="font-family: sans-serif; padding: 20px; border: 2px solid #333; max-width: 350px; margin: auto;">
+        <h2 style="text-align: center; margin-bottom: 5px;">🏦 नागरी सहकारी पतसंस्था</h2>
+        <p style="text-align: center; font-size: 12px; margin-top: 0;">व्यवहार पावती (Transaction Receipt)</p>
+        <hr/>
+        <p><strong>पावती क्र.:</strong> #${t.transaction_id}</p>
+        <p><strong>तारीख:</strong> ${new Date(t.transaction_date).toLocaleDateString('en-GB', {timeZone: 'Asia/Kolkata'}).replace(/\//g, '-')}</p>
+        <p><strong>खाते क्र.:</strong> ${t.account_number} (${t.account_type})</p>
+        <p><strong>सभासद नाव:</strong> ${t.full_name}</p>
+        <p><strong>व्यवहार प्रकार:</strong> ${t.transaction_type === 'CREDIT' ? 'जमा (CREDIT)' : 'नावे (DEBIT)'}</p>
+        <h3 style="background: #f4f4f4; padding: 10px; text-align: center;">रक्कम: ₹ ${t.amount}</h3>
+        <hr/>
+        <p style="font-size: 12px; text-align: center; margin-top: 20px;">कॅशियर / क्लार्क सही: ______________</p>
+      </div>
+    `);
+    w.document.close();
+    w.print();
+  };
+
+  const [daybookDate, setDaybookDate] = useState(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }));
+  const [daybookList, setDaybookList] = useState([]);
+
+  const fetchDaybook = async (selectedDate) => {
+    try {
+      const res = await axios.get(`${API_URL}/api/daybook?date=${selectedDate}`);
+      setDaybookList(res.data);
+    } catch (err) {
+      console.error('Daybook लोड करताना त्रुटी:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (currentUser && activeTab === 'daybook') {
+      fetchDaybook(daybookDate);
+    }
+  }, [activeTab, daybookDate, currentUser]);
+
+  const dayCredit = daybookList.filter((t) => t.transaction_type === 'CREDIT').reduce((s, t) => s + parseFloat(t.amount || 0), 0);
+  const dayDebit = daybookList.filter((t) => t.transaction_type === 'DEBIT').reduce((s, t) => s + parseFloat(t.amount || 0), 0);
+
+  const printDaybook = () => {
+    const w = window.open('', '_blank', 'width=800,height=600');
+    const rowsHtml = daybookList.map((t, i) => `
+      <tr>
+        <td>${i + 1}</td>
+        <td>${t.account_number}</td>
+        <td>${t.full_name}</td>
+        <td>${t.remarks || t.account_type}</td>
+        <td style="color:green;">${t.transaction_type === 'CREDIT' ? '₹ ' + t.amount : '-'}</td>
+        <td style="color:red;">${t.transaction_type === 'DEBIT' ? '₹ ' + t.amount : '-'}</td>
+      </tr>
+    `).join('');
+
+    w.document.write(`
+      <div style="font-family: sans-serif; padding: 20px;">
+        <h2 style="text-align: center; margin-bottom: 5px;">🏦 नागरी सहकारी पतसंस्था - रोजकीर्द (Day Book)</h2>
+        <p style="text-align: center;"><strong>तारीख:</strong> ${new Date(daybookDate).toLocaleDateString('en-GB', {timeZone: 'Asia/Kolkata'}).replace(/\//g, '-')}</p>
+        <table border="1" cellpadding="8" style="width: 100%; border-collapse: collapse; text-align: left; font-size: 13px;">
+          <thead>
+            <tr style="background: #eee;">
+              <th>अ.क्र.</th><th>खाते क्र.</th><th>सभासद नाव</th><th>तपशील</th><th>जमा (Credit)</th><th>नावे (Debit)</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+          <tfoot>
+            <tr style="font-weight: bold; background: #f9f9f9;">
+              <td colspan="4" style="text-align: right;">एकूण बेरीज:</td>
+              <td style="color: green;">₹ ${dayCredit.toLocaleString('en-IN')}</td>
+              <td style="color: red;">₹ ${dayDebit.toLocaleString('en-IN')}</td>
+            </tr>
+          </tfoot>
+        </table>
+        <h3 style="text-align: right; margin-top: 15px;">निव्वळ शिल्लक (Net Cash): ₹ ${(dayCredit - dayDebit).toLocaleString('en-IN')}</h3>
+        <p style="margin-top: 40px; display: flex; justify-content: space-between;">
+          <span>कॅशियर सही: ______________</span>
+          <span>मॅनेजर सही: ______________</span>
+        </p>
+      </div>
+    `);
+    w.document.close();
+    w.print();
+  };
   if (!currentUser) {
     return (
       <div style={{ maxWidth: '400px', margin: '80px auto', padding: '30px', border: '1px solid #ddd', borderRadius: '10px', fontFamily: 'sans-serif', boxShadow: '0 4px 10px rgba(0,0,0,0.1)' }}>
@@ -207,17 +352,21 @@ function App() {
     background: activeTab === tab ? '#007bff' : '#e0e0e0',
     color: activeTab === tab ? 'white' : '#333',
     border: 'none', borderRadius: '5px', fontWeight: 'bold'
-  });return (
+  });
+
+  return (
     <div style={{ padding: '20px', fontFamily: 'sans-serif', maxWidth: '1100px', margin: 'auto' }}>
-      {/* वरचा हेडर आणि लॉगआउट */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
-        <h1 style={{ margin: 0 }}>🏦 पतसंस्था मॅनेजमेंट सॉफ्टवेअर</h1>
+        <div>
+          <h1 style={{ margin: 0 }}>🏦 पतसंस्था मॅनेजमेंट सॉफ्टवेअर</h1>
+          <small style={{ color: '#555', fontWeight: 'bold' }}>📅 आजची तारीख: {todayDisplayDate}</small>
+        </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <span style={{ background: '#e9ecef', padding: '6px 12px', borderRadius: '20px', fontSize: '14px' }}>
             👤 {currentUser.full_name} (<strong>{currentUser.role}</strong>)
           </span>
           <button onClick={handleLogout} style={{ padding: '8px 14px', background: '#dc3545', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>
-            लॉगआउट
+            ...लॉगआऊट
           </button>
         </div>
       </div>
@@ -229,6 +378,7 @@ function App() {
         <div style={cardStyle('#28a745')}><div style={{ fontSize: '13px' }}>एकूण ठेवी शिल्लक</div><div style={{ fontSize: '24px', fontWeight: 'bold' }}>₹ {totalDeposits.toLocaleString('en-IN')}</div></div>
         <div style={cardStyle('#dc3545')}><div style={{ fontSize: '13px' }}>एकूण कर्ज थकबाकी</div><div style={{ fontSize: '24px', fontWeight: 'bold' }}>₹ {totalLoanBalance.toLocaleString('en-IN')}</div></div>
         <div style={cardStyle('#fd7e14')}><div style={{ fontSize: '13px' }}>आजची जमा रक्कम</div><div style={{ fontSize: '24px', fontWeight: 'bold' }}>₹ {todayCollection.toLocaleString('en-IN')}</div></div>
+        <div style={cardStyle('#c82333')}><div style={{ fontSize: '13px' }}>आजची नावे (खर्च) रक्कम</div><div style={{ fontSize: '24px', fontWeight: 'bold' }}>₹ {todayDebitTotal.toLocaleString('en-IN')}</div></div>
       </div>
 
       {/* रोलनुसार टॅब्स आणि सर्च बार */}
@@ -239,6 +389,7 @@ function App() {
           {allowedTabs.includes('transactions') && <button style={tabStyle('transactions')} onClick={() => setActiveTab('transactions')}>३. पिग्मी / जमा-खर्च</button>}
           {allowedTabs.includes('loans') && <button style={tabStyle('loans')} onClick={() => setActiveTab('loans')}>४. कर्ज वाटप व EMI ({loans.length})</button>}
           {allowedTabs.includes('staff') && <button style={tabStyle('staff')} onClick={() => setActiveTab('staff')}>५. स्टाफ मॅनेजमेंट ({staffUsers.length})</button>}
+          {allowedTabs.includes('daybook') && <button style={tabStyle('daybook')} onClick={() => setActiveTab('daybook')}>📒 रोजकीर्द (Day Book)</button>}
         </div>
         <input type="text" placeholder="🔍 नाव, मोबाईल किंवा खाते क्र. शोधा..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} style={{ padding: '9px 14px', width: '250px', borderRadius: '5px', border: '1px solid #ccc' }} />
       </div>
@@ -270,30 +421,51 @@ function App() {
             <h3>नवीन खाते उघडा</h3>
             <select required value={accountForm.member_id} onChange={(e) => setAccountForm({ ...accountForm, member_id: e.target.value })} style={{ padding: '8px' }}>
               <option value="">-- सभासद निवडा --</option>
-              {members.map((m) => (<option key={m.member_id} value={m.member_id}>{m.full_name} ({m.mobile_number})</option>))}
+              {members.map((m) => (
+                <option key={m.member_id} value={m.member_id}>
+                  {m.full_name} ({m.mobile_number})
+                </option>
+              ))}
             </select>
             <select value={accountForm.account_type} onChange={(e) => setAccountForm({ ...accountForm, account_type: e.target.value })} style={{ padding: '8px' }}>
-              <option value="PIGMY">पिग्मी खाते (Pigmy)</option><option value="SAVINGS">बचत खाते (Savings)</option><option value="FD">मुदत ठेव (FD)</option><option value="RD">आवर्ती ठेव (RD)</option>
+              <option value="PIGMY">पिग्मी खाते (Pigmy)</option>
+              <option value="SAVINGS">बचत खाते (Savings)</option>
+              <option value="FD">मुदत ठेव (FD)</option>
+              <option value="RD">आवर्ती ठेव (RD)</option>
             </select>
             <input type="number" step="0.1" placeholder="व्याजदर (%)" value={accountForm.interest_rate} onChange={(e) => setAccountForm({ ...accountForm, interest_rate: e.target.value })} style={{ padding: '8px' }} />
             <input type="number" placeholder="सुरुवातीची जमा रक्कम (₹)" value={accountForm.initial_deposit} onChange={(e) => setAccountForm({ ...accountForm, initial_deposit: e.target.value })} style={{ padding: '8px' }} />
             <button type="submit" style={{ padding: '10px', background: '#28a745', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>खाते उघडा</button>
           </form>
           <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr style={{ background: '#28a745', color: 'white' }}><th>खाते क्र.</th><th>सभासद नाव</th><th>प्रकार</th><th>व्याजदर</th><th>शिल्लक (₹)</th></tr></thead>
-            <tbody>{filteredAccounts.map((a) => (<tr key={a.account_id}><td>{a.account_number}</td><td>{a.full_name}</td><td>{a.account_type}</td><td>{a.interest_rate}%</td><td><strong>₹ {a.balance}</strong></td></tr>))}</tbody>
+          
+            <tbody>
+              {filteredAccounts.map((a) => (
+                <tr key={a.account_id}>
+                  <td>{a.account_number}</td>
+                  <td>{a.full_name}</td>
+                  <td>{a.account_type}</td>
+                  <td>{a.interest_rate}%</td>
+                  <td><strong>₹ {a.balance}</strong></td>
+                </tr>
+              ))}
+            </tbody>
           </table>
         </div>
       )}
 
-      {/* टॅब ३: जमा-खर्च व पावती प्रिंट */}
+      {/* 3️⃣ टॅब ३: जमा-खर्च व पावती प्रिंट */}
       {activeTab === 'transactions' && allowedTabs.includes('transactions') && (
         <div>
           <form onSubmit={handleTxnSubmit} style={{ display: 'grid', gap: '10px', marginBottom: '25px', background: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
             <h3>जमा / नावे व्यवहार</h3>
             <select required value={txnForm.account_id} onChange={(e) => setTxnForm({ ...txnForm, account_id: e.target.value })} style={{ padding: '8px' }}>
               <option value="">-- खाते निवडा --</option>
-              {accounts.map((a) => (<option key={a.account_id} value={a.account_id}>{a.account_number} - {a.full_name} ({a.account_type}) [शिल्लक: ₹{a.balance}]</option>))}
+              {accounts.map((a) => (
+                <option key={a.account_id} value={a.account_id}>
+                  {a.account_number} - {a.full_name} ({a.account_type}) [शिल्लक: ₹{a.balance}]
+                </option>
+              ))}
             </select>
             <select value={txnForm.transaction_type} onChange={(e) => setTxnForm({ ...txnForm, transaction_type: e.target.value })} style={{ padding: '8px' }}>
               <option value="CREDIT">जमा करणे (CREDIT)</option>
@@ -314,7 +486,7 @@ function App() {
             <tbody>
               {transactions.map((t) => (
                 <tr key={t.transaction_id}>
-                  <td>{new Date(t.transaction_date).toLocaleDateString('mr-IN')}</td>
+                  <td>{new Date(t.transaction_date).toLocaleDateString('en-GB', {timeZone: 'Asia/Kolkata'}).replace(/\//g, '-')}</td>
                   <td>{t.account_number}</td>
                   <td>{t.full_name}</td>
                   <td style={{ color: t.transaction_type === 'CREDIT' ? 'green' : 'red', fontWeight: 'bold' }}>
@@ -333,7 +505,7 @@ function App() {
         </div>
       )}
 
-      {/* टॅब ४: कर्ज वाटप व EMI */}
+      {/* 4️⃣ टॅब ४: कर्ज वाटप व EMI */}
       {activeTab === 'loans' && allowedTabs.includes('loans') && (
         <div>
           {currentUser.role !== 'CASHIER' && (
@@ -344,7 +516,10 @@ function App() {
                 {members.map((m) => (<option key={m.member_id} value={m.member_id}>{m.full_name} ({m.mobile_number})</option>))}
               </select>
               <select value={loanForm.loan_type} onChange={(e) => setLoanForm({ ...loanForm, loan_type: e.target.value })} style={{ padding: '8px' }}>
-                <option value="PERSONAL">वैयक्तिक कर्ज</option><option value="GOLD">सोने तारण कर्ज</option><option value="VEHICLE">वाहन कर्ज</option><option value="BUSINESS">व्यवसाय कर्ज</option>
+                <option value="PERSONAL">वैयक्तिक कर्ज</option>
+                <option value="GOLD">सोने तारण कर्ज</option>
+                <option value="VEHICLE">वाहन कर्ज</option>
+                <option value="BUSINESS">व्यवसाय कर्ज</option>
               </select>
               <input type="number" placeholder="कर्ज रक्कम (₹)" required value={loanForm.principal_amount} onChange={(e) => setLoanForm({ ...loanForm, principal_amount: e.target.value })} style={{ padding: '8px' }} />
               <input type="number" step="0.1" placeholder="वार्षिक व्याजदर (%)" required value={loanForm.interest_rate} onChange={(e) => setLoanForm({ ...loanForm, interest_rate: e.target.value })} style={{ padding: '8px' }} />
@@ -361,9 +536,21 @@ function App() {
             <tbody>
               {filteredLoans.map((l) => (
                 <tr key={l.loan_id}>
-                  <td>#{l.loan_id}</td><td>{l.full_name}</td><td>{l.loan_type}</td><td>₹ {l.principal_amount}</td><td><strong>₹ {l.emi_amount}</strong></td>
+                  <td>#{l.loan_id}</td>
+                  <td>{l.full_name}</td>
+                  <td>{l.loan_type}</td>
+                  <td>₹ {l.principal_amount}</td>
+                  <td><strong>₹ {l.emi_amount}</strong></td>
                   <td style={{ color: '#dc3545', fontWeight: 'bold' }}>₹ {l.remaining_balance}</td>
-                  <td>{l.status === 'ONGOING' ? <button onClick={() => handlePayEmi(l)} style={{ padding: '5px 10px', background: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>हप्ता जमा करा</button> : <span style={{ color: 'green', fontWeight: 'bold' }}>पूर्ण</span>}</td>
+                  <td>
+                    {l.status === 'ONGOING' ? (
+                      <button onClick={() => handlePayEmi(l)} style={{ padding: '5px 10px', background: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+                        हप्ता जमा करा
+                      </button>
+                    ) : (
+                      <span style={{ color: 'green', fontWeight: 'bold' }}>पूर्ण</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -371,7 +558,66 @@ function App() {
         </div>
       )}
 
-      {/* टॅब ५: स्टाफ मॅनेजमेंट (फक्त Admin साठी) */}
+      {/* 📒 टॅब: रोजकीर्द (Day Book) */}
+      {activeTab === 'daybook' && allowedTabs.includes('daybook') && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', background: '#f4f4f4', padding: '15px', borderRadius: '8px', marginBottom: '20px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <label><strong>तारीख निवडा:</strong></label>
+              <input
+                type="date"
+                value={daybookDate}
+                onChange={(e) => setDaybookDate(e.target.value)}
+                style={{ padding: '8px', borderRadius: '5px', border: '1px solid #ccc' }}
+              />
+            </div>
+            <button onClick={printDaybook} style={{ padding: '10px 16px', background: '#28a745', color: 'white', border: 'none', borderRadius: '5px', fontWeight: 'bold', cursor: 'pointer' }}>
+              🖨️ Day Book प्रिंट काढा
+            </button>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '20px' }}>
+            <div style={{ background: '#28a745', color: 'white', padding: '14px', borderRadius: '8px' }}>
+              <div style={{ fontSize: '13px' }}>एकूण जमा (Total Credit)</div>
+              <div style={{ fontSize: '22px', fontWeight: 'bold' }}>₹ {dayCredit.toLocaleString('en-IN')}</div>
+            </div>
+            <div style={{ background: '#dc3545', color: 'white', padding: '14px', borderRadius: '8px' }}>
+              <div style={{ fontSize: '13px' }}>एकूण नावे (Total Debit)</div>
+              <div style={{ fontSize: '22px', fontWeight: 'bold' }}>₹ {dayDebit.toLocaleString('en-IN')}</div>
+            </div>
+            <div style={{ background: '#007bff', color: 'white', padding: '14px', borderRadius: '8px' }}>
+              <div style={{ fontSize: '13px' }}>निव्वळ शिल्लक (Net Cash)</div>
+              <div style={{ fontSize: '22px', fontWeight: 'bold' }}>₹ {(dayCredit - dayDebit).toLocaleString('en-IN')}</div>
+            </div>
+          </div>
+
+          <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ background: '#343a40', color: 'white' }}>
+                <th>अ.क्र.</th><th>खाते क्र.</th><th>सभासद नाव</th><th>तपशील</th><th>जमा (Credit)</th><th>नावे (Debit)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {daybookList.length === 0 ? (
+                <tr><td colSpan="6" style={{ textAlign: 'center', padding: '15px' }}>या तारखेला कोणताही व्यवहार झालेला नाही.</td></tr>
+              ) : (
+                daybookList.map((t, index) => (
+                  <tr key={t.transaction_id}>
+                    <td>{index + 1}</td>
+                    <td>{t.account_number}</td>
+                    <td>{t.full_name}</td>
+                    <td>{t.remarks || t.account_type}</td>
+                    <td style={{ color: 'green', fontWeight: 'bold' }}>{t.transaction_type === 'CREDIT' ? `₹ ${t.amount}` : '-'}</td>
+                    <td style={{ color: 'red', fontWeight: 'bold' }}>{t.transaction_type === 'DEBIT' ? `₹ ${t.amount}` : '-'}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* 5️⃣ टॅब ५: स्टाफ मॅनेजमेंट (फक्त Admin साठी) */}
       {activeTab === 'staff' && currentUser.role === 'ADMIN' && (
         <div>
           <form onSubmit={handleStaffSubmit} style={{ display: 'grid', gap: '10px', marginBottom: '25px', background: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
