@@ -275,13 +275,23 @@ function App() {
   
   const [daybookList, setDaybookList] = useState([]);
 
+    // सुधारित डे बुक डेटा फिचिंग लॉजिक (तारीख फॉरमॅट फिक्स)
   const fetchDaybook = async (selectedDate) => {
     try {
-      const res = await axios.get(API_URL + '/api/daybook?date=' + selectedDate);
+      // जर तारीख DD-MM-YYYY असेल तर ती YYYY-MM-DD मध्ये बदलून API ला पाठवणे
+      let formattedDate = selectedDate;
+      if (selectedDate.includes('-') && selectedDate.split('-')[0].length === 2) {
+        const parts = selectedDate.split('-');
+        formattedDate = parts[2] + '-' + parts[1] + '-' + parts[0];
+      }
+      
+      const res = await axios.get(API_URL + '/api/daybook?date=' + formattedDate);
       setDaybookList(res.data);
     } catch (err) {
       console.error('Daybook लोड करताना त्रुटी:', err);
     }
+  };
+
   };
 
   useEffect(() => {
@@ -771,6 +781,6 @@ function App() {
       </div>
     </div>
   );
-}
+
 
 export default App;
