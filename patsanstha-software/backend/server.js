@@ -32,7 +32,7 @@ app.post('/api/members', async (req, res) => {
   }
 });
 
-// ३. सर्व ठेव खाती (Accounts) सभासदांच्या नावासह मिळवणे
+// ३. सर्व ठेव खाती (Accounts) मिळवणे
 app.get('/api/accounts', async (req, res) => {
   try {
     const result = await pool.query(`
@@ -47,7 +47,7 @@ app.get('/api/accounts', async (req, res) => {
   }
 });
 
-// ४. सभासदाचे नवीन खाते (बचत / पिग्मी / FD) उघडणे
+// ४. नवीन खाते उघडणे
 app.post('/api/accounts', async (req, res) => {
   try {
     const { member_id, account_type, interest_rate, initial_deposit } = req.body;
@@ -67,14 +67,13 @@ app.post('/api/accounts', async (req, res) => {
         [newAcc.rows[0].account_id, deposit]
       );
     }
-
     res.status(201).json(newAcc.rows[0]);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// ५. खात्यात पैसे जमा (CREDIT) किंवा नावे (DEBIT) करणे
+// ५. खात्यात जमा / नावे करणे
 app.post('/api/transactions', async (req, res) => {
   try {
     const { account_id, transaction_type, amount, payment_mode, collected_by, remarks } = req.body;
@@ -89,21 +88,19 @@ app.post('/api/transactions', async (req, res) => {
     }
 
     const newBalance = transaction_type === 'CREDIT' ? currentBalance + amt : currentBalance - amt;
-
     await pool.query('UPDATE accounts SET balance = $1 WHERE account_id = $2', [newBalance, account_id]);
     const txn = await pool.query(
       `INSERT INTO transactions (account_id, transaction_type, amount, payment_mode, collected_by, remarks) 
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
       [account_id, transaction_type, amt, payment_mode || 'CASH', collected_by, remarks]
     );
-
     res.status(201).json({ transaction: txn.rows[0], newBalance });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// ६. अलीकडील सर्व व्यवहार (Transactions) मिळवणे
+// ६. अलीकडील सर्व व्यवहार मिळवणे
 app.get('/api/transactions', async (req, res) => {
   try {
     const result = await pool.query(`
@@ -114,6 +111,68 @@ app.get('/api/transactions', async (req, res) => {
       ORDER BY t.transaction_id DESC LIMIT 25
     `);
     res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ७. सर्व कर्जांची यादी (Loans) मिळवणे
+app.get('/api/loans', async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT l.*, m.full_name, m.mobile_number 
+      FROM loans l 
+      JOIN members m ON l.member_id = m.member_id 
+      ORDER BY l.loan_id DESC
+    `);
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ८. नवीन कर्ज वाटप (Loan Sanction) आणि EMI गणना
+app.post('/api/loans', async (req, res) => {
+  try {
+    const { member_id, loan_type, principal_amount, interest_rate, tenure_months } = req.body;
+    const P = parseFloat(principal_amount);
+    const annualRate = parseFloat(interest_rate);
+    const n = parseInt(tenure_months);
+    const r = annualRate / 12 / 100;
+
+    const emi = r > 0 ? (P * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1) : P / n;
+    const emiRounded = Math.round(emi * 100) / 100;
+
+    const newLoan = await pool.query(
+      `INSERT INTO loans (member_id, loan_type, principal_amount, interest_rate, tenure_months, emi_amount, remaining_balance) 
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+      [member_id, loan_type, P, annualRate, n, emiRounded, P]
+    );
+    res.status(201).json(newLoan.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ९. कर्जाचा हप्ता (EMI) जमा करणे
+app.post('/api/loans/:id/pay', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { payment_amount } = req.body;
+    const payAmt = parseFloat(payment_amount);
+
+    const loanRes = await pool.query('SELECT remaining_balance FROM loans WHERE loan_id = $1', [id]);
+    if (loanRes.rows.length === 0) return res.status(404).json({ error: 'कर्ज खाते सापडले नाही' });
+
+    const currentRem = parseFloat(loanRes.rows[0].remaining_balance);
+    const updatedRem = Math.max(0, currentRem - payAmt);
+    const newStatus = updatedRem === 0 ? 'CLOSED' : 'ONGOING';
+
+    await pool.query(
+      'UPDATE loans SET remaining_balance = $1, status = $2 WHERE loan_id = $3',
+      [updatedRem, newStatus, id]
+    );
+    res.json({ message: 'हप्ता यशस्वीरित्या जमा झाला!', remaining_balance: updatedRem, status: newStatus });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
