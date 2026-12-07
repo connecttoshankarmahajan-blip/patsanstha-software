@@ -253,5 +253,5 @@ app.get('/api/daybook', async (req, res) => {
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
-  console.log(`सावता CBS बॅकएंड सर्व्हर पोर्ट ${PORT} वर सुरू झाला आहे...`);
+  console.log( ` CBS बॅकएंड सर्व्हर पोर्ट ${PORT} वर सुरू झाला आहे...`);
 });
