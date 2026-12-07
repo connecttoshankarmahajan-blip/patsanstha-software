@@ -682,16 +682,23 @@ function App() {
                   {daybookList.length === 0 ? (
                     <tr><td colSpan="6" style={{ textAlign: 'center', padding: '20px', color: '#64748b' }}>या तारखेला कोणताही व्यवहार झालेला नाही.</td></tr>
                   ) : (
-                    daybookList.map((t, index) => (
+                                        daybookList.map((t, index) => (
                       <tr key={t.transaction_id} style={{ textAlign: 'center' }}>
                         <td>{index + 1}</td>
                         <td>{t.account_number}</td>
                         <td style={{ textAlign: 'left' }}>{t.full_name}</td>
-                        <td style={{ textAlign: 'left' }}>{t.remarks || t.account_type}</td>
+                        {/* 📝 अचूक तपशील (Remarks) दाखवणारा रकाना */}
+                        <td style={{ textAlign: 'left' }}>{t.remarks ? t.remarks : t.account_type + ' व्यवहार'}</td>
                         <td style={{ color: 'green', fontWeight: 'bold' }}>{t.transaction_type === 'CREDIT' ? '₹ ' + t.amount : '-'}</td>
                         <td style={{ color: 'red', fontWeight: 'bold' }}>{t.transaction_type === 'DEBIT' ? '₹ ' + t.amount : '-'}</td>
+                        <td>
+                          {currentUser.role === 'ADMIN' && (
+                            <button onClick={() => handleDeleteTransaction(t.transaction_id)} style={{ padding: '5px 10px', background: '#ef4444', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>🗑️ डिलीट</button>
+                          )}
+                        </td>
                       </tr>
                     ))
+
                   )}
                 </tbody>
               </table>
