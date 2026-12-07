@@ -1,577 +1,257 @@
-import { useState, useEffect } from 'react';
-import axios from 'axios';
+const express = require('express');
+const cors = require('cors');
+const pool = require('./db');
+require('dotenv').config();
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const app = express();
+app.use(cors());
+app.use(express.json());
 
-function App() {
-  const [currentUser, setCurrentUser] = useState(() => {
-    const saved = localStorage.getItem('patsanstha_user');
-    return saved ? JSON.parse(saved) : null;
-  });
-
-  const [loginForm, setLoginForm] = useState({ username: '', password: '' });
-  const [activeTab, setActiveTab] = useState('');
-  const [members, setMembers] = useState([]);
-  const [accounts, setAccounts] = useState([]);
-  const [transactions, setTransactions] = useState([]);
-  const [loans, setLoans] = useState([]);
-  const [staffUsers, setStaffUsers] = useState([]);
-  const [searchTerm, setSearchTerm] = useState('');
-
-  const [memberForm, setMemberForm] = useState({
-    full_name: '', mobile_number: '', aadhaar_last4: '', pan_number: '', address: '', share_capital: ''
-  });
-  const [accountForm, setAccountForm] = useState({
-    member_id: '', account_type: 'PIGMY', interest_rate: '6.0', initial_deposit: ''
-  });
-  const [txnForm, setTxnForm] = useState({
-    account_id: '', transaction_type: 'CREDIT', amount: '', payment_mode: 'CASH', collected_by: '', remarks: ''
-  });
-  const [loanForm, setLoanForm] = useState({
-    member_id: '', loan_type: 'PERSONAL', principal_amount: '', interest_rate: '12.0', tenure_months: '12'
-  });
-  const [staffForm, setStaffForm] = useState({
-    full_name: '', username: '', password: '', role: 'CLERK'
-  });
-
-  // रोलनुसार उपलब्ध टॅब्स ठरवणे
-  const getAllowedTabs = (role) => {
-    if (role === 'ADMIN') return ['members', 'accounts', 'transactions', 'daybook', 'loans', 'staff'];
-    if (role === 'MANAGER') return ['members', 'accounts', 'transactions', 'daybook', 'loans'];
-    if (role === 'CLERK') return ['members', 'accounts'];
-    if (role === 'CASHIER') return ['transactions', 'daybook', 'loans'];
-    return [];
-  };
-
-  const fetchAllData = async () => {
-    if (!currentUser) return;
-    try {
-      const [mRes, aRes, tRes, lRes] = await Promise.all([
-        axios.get(`${API_URL}/api/members`),
-        axios.get(`${API_URL}/api/accounts`),
-        axios.get(`${API_URL}/api/transactions`),
-        axios.get(`${API_URL}/api/loans`)
-      ]);
-      setMembers(mRes.data);
-      setAccounts(aRes.data);
-      setTransactions(tRes.data);
-      setLoans(lRes.data);
-
-      if (currentUser.role === 'ADMIN') {
-        const uRes = await axios.get(`${API_URL}/api/users`);
-        setStaffUsers(uRes.data);
-      }
-    } catch (err) {
-      console.error('डेटा लोड करताना त्रुटी:', err);
-    }
-  };
-
-  useEffect(() => {
-    if (currentUser) {
-      const allowed = getAllowedTabs(currentUser.role);
-      if (!allowed.includes(activeTab)) {
-        setActiveTab(allowed[0]);
-      }
-      fetchAllData();
-    }
-  }, [currentUser]);
-
-  const handleLogin = async (e) => {
-    e.preventDefault();
-    try {
-      const res = await axios.post(`${API_URL}/api/login`, loginForm);
-      setCurrentUser(res.data.user);
-      localStorage.setItem('patsanstha_user', JSON.stringify(res.data.user));
-      setLoginForm({ username: '', password: '' });
-    } catch (err) {
-      alert(err.response?.data?.error || 'लॉगिन अयशस्वी!');
-    }
-  };
-
-  const handleLogout = () => {
-    setCurrentUser(null);
-    localStorage.removeItem('patsanstha_user');
-  };// डॅशबोर्ड हिशोब
-  const totalShareCapital = members.reduce((sum, m) => sum + parseFloat(m.share_capital || 0), 0);
-  const totalDeposits = accounts.reduce((sum, a) => sum + parseFloat(a.balance || 0), 0);
-  const totalLoanBalance = loans.reduce((sum, l) => sum + parseFloat(l.remaining_balance || 0), 0);
-  const todayStr = new Date().toDateString();
-  const todayCollection = transactions
-    .filter((t) => t.transaction_type === 'CREDIT' && new Date(t.transaction_date).toDateString() === todayStr)
-    .reduce((sum, t) => sum + parseFloat(t.amount || 0), 0);
-
-  // सर्च फिल्टर
-  const filteredMembers = members.filter(
-    (m) => m.full_name.toLowerCase().includes(searchTerm.toLowerCase()) || m.mobile_number.includes(searchTerm)
-  );
-  const filteredAccounts = accounts.filter(
-    (a) => a.full_name.toLowerCase().includes(searchTerm.toLowerCase()) || a.account_number.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-  const filteredLoans = loans.filter(
-    (l) => l.full_name.toLowerCase().includes(searchTerm.toLowerCase()) || l.loan_type.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
-  const handleMemberSubmit = async (e) => {
-    e.preventDefault();
-    try {
-      await axios.post(`${API_URL}/api/members`, memberForm);
-      alert('नवीन सभासद यशस्वीरित्या नोंदवला गेला!');
-      setMemberForm({ full_name: '', mobile_number: '', aadhaar_last4: '', pan_number: '', address: '', share_capital: '' });
-      fetchAllData();
-    } catch (err) {
-      alert('नोंदणी अयशस्वी! मोबाईल नंबर तपासा.');
-    }
-  };
-
-  const handleAccountSubmit = async (e) => {
-    e.preventDefault();
-    try {
-      await axios.post(`${API_URL}/api/accounts`, accountForm);
-      alert('नवीन खाते यशस्वीरित्या उघडले गेले!');
-      setAccountForm({ member_id: '', account_type: 'PIGMY', interest_rate: '6.0', initial_deposit: '' });
-      fetchAllData();
-    } catch (err) {
-      alert('खाते उघडताना त्रुटी आली!');
-    }
-  };
-
-  const handleTxnSubmit = async (e) => {
-    e.preventDefault();
-    try {
-      await axios.post(`${API_URL}/api/transactions`, txnForm);
-      alert('व्यवहार यशस्वीरित्या पूर्ण झाला!');
-      setTxnForm({ account_id: '', transaction_type: 'CREDIT', amount: '', payment_mode: 'CASH', collected_by: currentUser.full_name, remarks: '' });
-      fetchAllData();
-    } catch (err) {
-      alert(err.response?.data?.error || 'व्यवहार अयशस्वी!');
-    }
-  };
-
-  const handleLoanSubmit = async (e) => {
-    e.preventDefault();
-    try {
-      await axios.post(`${API_URL}/api/loans`, loanForm);
-      alert('नवीन कर्ज मंजूर झाले आणि EMI गणना पूर्ण झाली!');
-      setLoanForm({ member_id: '', loan_type: 'PERSONAL', principal_amount: '', interest_rate: '12.0', tenure_months: '12' });
-      fetchAllData();
-    } catch (err) {
-      alert('कर्ज नोंदणी करताना त्रुटी आली!');
-    }
-  };
-
-  const handlePayEmi = async (loan) => {
-    const amt = prompt(`${loan.full_name} यांचा हप्ता (EMI: ₹${loan.emi_amount}) जमा करण्यासाठी रक्कम टाका:`, loan.emi_amount);
-    if (!amt || isNaN(amt) || parseFloat(amt) <= 0) return;
-    try {
-      await axios.post(`${API_URL}/api/loans/${loan.loan_id}/pay`, { payment_amount: amt });
-      alert('कर्ज हप्ता यशस्वीरित्या जमा झाला!');
-      fetchAllData();
-    } catch (err) {
-      alert('हप्ता जमा करताना त्रुटी आली!');
-    }
-  };
-
-  const handleStaffSubmit = async (e) => {
-    e.preventDefault();
-    try {
-      await axios.post(`${API_URL}/api/users`, staffForm);
-      alert('नवीन स्टाफ युजर यशस्वीरित्या तयार केला गेला!');
-      setStaffForm({ full_name: '', username: '', password: '', role: 'CLERK' });
-      fetchAllData();
-    } catch (err) {
-      alert(err.response?.data?.error || 'युजर तयार करताना त्रुटी!');
-    }
-  };
-  // स्टाफ डिलीट करणे
-  const handleDeleteStaff = async (id) => {
-    if (!window.confirm('तुम्हाला हा स्टाफ युजर कायमचा काढायचा आहे का?')) return;
-    try {
-      await axios.delete(`${API_URL}/api/users/${id}`);
-      alert('स्टाफ युजर काढला गेला!');
-      fetchAllData();
-    } catch (err) {
-      alert('डिलीट करताना त्रुटी आली!');
-    }
-  };
-
-  // पावती प्रिंट (Receipt Print) विंडो उघडणे
-  const printReceipt = (t) => {
-    const w = window.open('', '_blank', 'width=420,height=550');
-    w.document.write(`
-      <div style="font-family: sans-serif; padding: 20px; border: 2px solid #333; max-width: 350px; margin: auto;">
-        <h2 style="text-align: center; margin-bottom: 5px;">🏦 नागरी सहकारी पतसंस्था</h2>
-        <p style="text-align: center; font-size: 12px; margin-top: 0;">व्यवहार पावती (Transaction Receipt)</p>
-        <hr/>
-        <p><strong>पावती क्र.:</strong> #${t.transaction_id}</p>
-        <p><strong>तारीख:</strong> ${new Date(t.transaction_date).toLocaleDateString('mr-IN')}</p>
-        <p><strong>खाते क्र.:</strong> ${t.account_number} (${t.account_type})</p>
-        <p><strong>सभासद नाव:</strong> ${t.full_name}</p>
-        <p><strong>व्यवहार प्रकार:</strong> ${t.transaction_type === 'CREDIT' ? 'जमा (CREDIT)' : 'नावे (DEBIT)'}</p>
-        <h3 style="background: #f4f4f4; padding: 10px; text-align: center;">रक्कम: ₹ ${t.amount}</h3>
-        <hr/>
-        <p style="font-size: 12px; text-align: center; margin-top: 20px;">कॅशियर / क्लार्क सही: ______________</p>
-      </div>
-    `);
-    w.document.close();
-    w.print();
-  };
-  // Day Book साठी तारखेनुसार डेटा आणि प्रिंट
-  const [daybookDate, setDaybookDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [daybookList, setDaybookList] = useState([]);
-
-  const fetchDaybook = async (selectedDate) => {
-    try {
-      const res = await axios.get(`${API_URL}/api/daybook?date=${selectedDate}`);
-      setDaybookList(res.data);
-    } catch (err) {
-      console.error('Daybook लोड करताना त्रुटी:', err);
-    }
-  };
-
-  useEffect(() => {
-    if (currentUser && activeTab === 'daybook') {
-      fetchDaybook(daybookDate);
-    }
-  }, [activeTab, daybookDate, currentUser]);
-
-  const dayCredit = daybookList.filter((t) => t.transaction_type === 'CREDIT').reduce((s, t) => s + parseFloat(t.amount), 0);
-  const dayDebit = daybookList.filter((t) => t.transaction_type === 'DEBIT').reduce((s, t) => s + parseFloat(t.amount), 0);
-
-  const printDaybook = () => {
-    const w = window.open('', '_blank', 'width=800,height=600');
-    const rowsHtml = daybookList.map((t, i) => `
-      <tr>
-        <td>${i + 1}</td>
-        <td>${t.account_number}</td>
-        <td>${t.full_name}</td>
-        <td>${t.remarks || t.account_type}</td>
-        <td style="color:green;">${t.transaction_type === 'CREDIT' ? '₹ ' + t.amount : '-'}</td>
-        <td style="color:red;">${t.transaction_type === 'DEBIT' ? '₹ ' + t.amount : '-'}</td>
-      </tr>
-    `).join('');
-
-    w.document.write(`
-      <div style="font-family: sans-serif; padding: 20px;">
-        <h2 style="text-align: center; margin-bottom: 5px;">🏦 नागरी सहकारी पतसंस्था - रोजकीर्द (Day Book)</h2>
-        <p style="text-align: center;"><strong>तारीख:</strong> ${daybookDate}</p>
-        <table border="1" cellpadding="8" style="width: 100%; border-collapse: collapse; text-align: left; font-size: 13px;">
-          <thead>
-            <tr style="background: #eee;">
-              <th>अ.क्र.</th><th>खाते क्र.</th><th>सभासद नाव</th><th>तपशील</th><th>जमा (Credit)</th><th>नावे (Debit)</th>
-            </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-          <tfoot>
-            <tr style="font-weight: bold; background: #f9f9f9;">
-              <td colspan="4" style="text-align: right;">एकूण बेरीज:</td>
-              <td style="color: green;">₹ ${dayCredit.toLocaleString('en-IN')}</td>
-              <td style="color: red;">₹ ${dayDebit.toLocaleString('en-IN')}</td>
-            </tr>
-          </tfoot>
-        </table>
-        <h3 style="text-align: right; margin-top: 15px;">निव्वळ शिल्लक (Net Cash): ₹ ${(dayCredit - dayDebit).toLocaleString('en-IN')}</h3>
-        <p style="margin-top: 40px; display: flex; justify-content: space-between;">
-          <span>कॅशियर सही: ______________</span>
-          <span>मॅनेजर सही: ______________</span>
-        </p>
-      </div>
-    `);
-    w.document.close();
-    w.print();
-  };
-
-  // जर लॉगिन केलेले नसेल तर लॉगिन स्क्रीन दाखवा
-  if (!currentUser) {
-    return (
-      <div style={{ maxWidth: '400px', margin: '80px auto', padding: '30px', border: '1px solid #ddd', borderRadius: '10px', fontFamily: 'sans-serif', boxShadow: '0 4px 10px rgba(0,0,0,0.1)' }}>
-        <h2 style={{ textAlign: 'center', marginBottom: '20px' }}>🏦 पतसंस्था स्टाफ लॉगिन</h2>
-        <form onSubmit={handleLogin} style={{ display: 'grid', gap: '15px' }}>
-          <input type="text" placeholder="युजरनेम (Username)" required value={loginForm.username} onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })} style={{ padding: '10px', borderRadius: '5px', border: '1px solid #ccc' }} />
-          <input type="password" placeholder="पासवर्ड (Password)" required value={loginForm.password} onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })} style={{ padding: '10px', borderRadius: '5px', border: '1px solid #ccc' }} />
-          <button type="submit" style={{ padding: '12px', background: '#007bff', color: 'white', border: 'none', borderRadius: '5px', fontWeight: 'bold', cursor: 'pointer' }}>लॉगिन करा</button>
-        </form>
-        <p style={{ fontSize: '12px', color: '#666', marginTop: '15px', textAlign: 'center' }}>
-          Default Admin: <strong>admin</strong> / <strong>admin123</strong>
-        </p>
-      </div>
-    );
+// १. सर्व सभासदांची यादी मिळवणे
+app.get('/api/members', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM members ORDER BY member_id DESC');
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
+});
 
-  const allowedTabs = getAllowedTabs(currentUser.role);
-  const cardStyle = (bg) => ({ background: bg, color: 'white', padding: '16px', borderRadius: '10px' });
-  const tabStyle = (tab) => ({
-    padding: '10px 16px', cursor: 'pointer',
-    background: activeTab === tab ? '#007bff' : '#e0e0e0',
-    color: activeTab === tab ? 'white' : '#333',
-    border: 'none', borderRadius: '5px', fontWeight: 'bold'
-  });return (
-    <div style={{ padding: '20px', fontFamily: 'sans-serif', maxWidth: '1100px', margin: 'auto' }}>
-      {/* वरचा हेडर आणि लॉगआउट */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
-        <h1 style={{ margin: 0 }}>🏦 पतसंस्था मॅनेजमेंट सॉफ्टवेअर</h1>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <span style={{ background: '#e9ecef', padding: '6px 12px', borderRadius: '20px', fontSize: '14px' }}>
-            👤 {currentUser.full_name} (<strong>{currentUser.role}</strong>)
-          </span>
-          <button onClick={handleLogout} style={{ padding: '8px 14px', background: '#dc3545', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>
-            लॉगआउट
-          </button>
-        </div>
-      </div>
+// २. नवीन सभासद नोंदणी करणे
+app.post('/api/members', async (req, res) => {
+  try {
+    const { full_name, mobile_number, aadhaar_last4, pan_number, address, share_capital } = req.body;
+    const newMember = await pool.query(
+      `INSERT INTO members (full_name, mobile_number, aadhaar_last4, pan_number, address, share_capital) 
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+      [full_name, mobile_number, aadhaar_last4, pan_number, address, share_capital || 0]
+    );
+    res.status(201).json(newMember.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
-      {/* डॅशबोर्ड कार्ड्स */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px', marginBottom: '25px' }}>
-        <div style={cardStyle('#007bff')}><div style={{ fontSize: '13px' }}>एकूण सभासद</div><div style={{ fontSize: '24px', fontWeight: 'bold' }}>{members.length}</div></div>
-        <div style={cardStyle('#6f42c1')}><div style={{ fontSize: '13px' }}>एकूण भागभांडवल</div><div style={{ fontSize: '24px', fontWeight: 'bold' }}>₹ {totalShareCapital.toLocaleString('en-IN')}</div></div>
-        <div style={cardStyle('#28a745')}><div style={{ fontSize: '13px' }}>एकूण ठेवी शिल्लक</div><div style={{ fontSize: '24px', fontWeight: 'bold' }}>₹ {totalDeposits.toLocaleString('en-IN')}</div></div>
-        <div style={cardStyle('#dc3545')}><div style={{ fontSize: '13px' }}>एकूण कर्ज थकबाकी</div><div style={{ fontSize: '24px', fontWeight: 'bold' }}>₹ {totalLoanBalance.toLocaleString('en-IN')}</div></div>
-        <div style={cardStyle('#fd7e14')}><div style={{ fontSize: '13px' }}>आजची जमा रक्कम</div><div style={{ fontSize: '24px', fontWeight: 'bold' }}>₹ {todayCollection.toLocaleString('en-IN')}</div></div>
-      </div>
+// ३. सर्व ठेव खाती (Accounts) मिळवणे
+app.get('/api/accounts', async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT a.*, m.full_name, m.mobile_number 
+      FROM accounts a 
+      JOIN members m ON a.member_id = m.member_id 
+      ORDER BY a.account_id DESC
+    `);
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
-      {/* रोलनुसार टॅब्स आणि सर्च बार */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '20px' }}>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          {allowedTabs.includes('members') && <button style={tabStyle('members')} onClick={() => setActiveTab('members')}>१. सभासद ({members.length})</button>}
-          {allowedTabs.includes('accounts') && <button style={tabStyle('accounts')} onClick={() => setActiveTab('accounts')}>२. ठेव खाती ({accounts.length})</button>}
-          {allowedTabs.includes('transactions') && <button style={tabStyle('transactions')} onClick={() => setActiveTab('transactions')}>३. पिग्मी / जमा-खर्च</button>}
-          {allowedTabs.includes('loans') && <button style={tabStyle('loans')} onClick={() => setActiveTab('loans')}>४. कर्ज वाटप व EMI ({loans.length})</button>}
-          {allowedTabs.includes('staff') && <button style={tabStyle('staff')} onClick={() => setActiveTab('staff')}>५. स्टाफ मॅनेजमेंट ({staffUsers.length})</button>}
-          {allowedTabs.includes('daybook') && <button style={tabStyle('daybook')} onClick={() => setActiveTab('daybook')}>📒 रोजकीर्द (Day Book)</button>}
-        </div>
-        <input type="text" placeholder="🔍 नाव, मोबाईल किंवा खाते क्र. शोधा..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} style={{ padding: '9px 14px', width: '250px', borderRadius: '5px', border: '1px solid #ccc' }} />
-      </div>
+// ४. नवीन खाते उघडणे
+app.post('/api/accounts', async (req, res) => {
+  try {
+    const { member_id, account_type, interest_rate, initial_deposit } = req.body;
+    const account_number = 'ACC' + Date.now().toString().slice(-6);
+    const deposit = parseFloat(initial_deposit) || 0;
 
-      {/* टॅब १: सभासद */}
-      {activeTab === 'members' && allowedTabs.includes('members') && (
-        <div>
-          <form onSubmit={handleMemberSubmit} style={{ display: 'grid', gap: '10px', marginBottom: '25px', background: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
-            <h3>नवीन सभासद नोंदणी</h3>
-            <input type="text" placeholder="पूर्ण नाव" required value={memberForm.full_name} onChange={(e) => setMemberForm({ ...memberForm, full_name: e.target.value })} style={{ padding: '8px' }} />
-            <input type="text" placeholder="मोबाईल नंबर" required value={memberForm.mobile_number} onChange={(e) => setMemberForm({ ...memberForm, mobile_number: e.target.value })} style={{ padding: '8px' }} />
-            <input type="text" placeholder="आधार शेवटचे ४ अंक" maxLength="4" value={memberForm.aadhaar_last4} onChange={(e) => setMemberForm({ ...memberForm, aadhaar_last4: e.target.value })} style={{ padding: '8px' }} />
-            <input type="text" placeholder="पॅन नंबर (PAN)" maxLength="10" value={memberForm.pan_number} onChange={(e) => setMemberForm({ ...memberForm, pan_number: e.target.value })} style={{ padding: '8px' }} />
-            <input type="text" placeholder="पत्ता" value={memberForm.address} onChange={(e) => setMemberForm({ ...memberForm, address: e.target.value })} style={{ padding: '8px' }} />
-            <input type="number" placeholder="भागभांडवल रक्कम (₹)" value={memberForm.share_capital} onChange={(e) => setMemberForm({ ...memberForm, share_capital: e.target.value })} style={{ padding: '8px' }} />
-            <button type="submit" style={{ padding: '10px', background: '#007bff', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>सभासद जतन करा</button>
-          </form>
-          <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr style={{ background: '#007bff', color: 'white' }}><th>ID</th><th>नाव</th><th>मोबाईल</th><th>पत्ता</th><th>भागभांडवल (₹)</th></tr></thead>
-            <tbody>{filteredMembers.map((m) => (<tr key={m.member_id}><td>{m.member_id}</td><td>{m.full_name}</td><td>{m.mobile_number}</td><td>{m.address}</td><td>₹ {m.share_capital}</td></tr>))}</tbody>
-          </table>
-        </div>
-      )}
+    const newAcc = await pool.query(
+      `INSERT INTO accounts (member_id, account_number, account_type, balance, interest_rate) 
+       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      [member_id, account_number, account_type, deposit, interest_rate || 6.0]
+    );
 
-      {/* टॅब २: ठेव खाती */}
-      {activeTab === 'accounts' && allowedTabs.includes('accounts') && (
-        <div>
-          <form onSubmit={handleAccountSubmit} style={{ display: 'grid', gap: '10px', marginBottom: '25px', background: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
-            <h3>नवीन खाते उघडा</h3>
-            <select required value={accountForm.member_id} onChange={(e) => setAccountForm({ ...accountForm, member_id: e.target.value })} style={{ padding: '8px' }}>
-              <option value="">-- सभासद निवडा --</option>
-              {members.map((m) => (<option key={m.member_id} value={m.member_id}>{m.full_name} ({m.mobile_number})</option>))}
-            </select>
-            <select value={accountForm.account_type} onChange={(e) => setAccountForm({ ...accountForm, account_type: e.target.value })} style={{ padding: '8px' }}>
-              <option value="PIGMY">पिग्मी खाते (Pigmy)</option><option value="SAVINGS">बचत खाते (Savings)</option><option value="FD">मुदत ठेव (FD)</option><option value="RD">आवर्ती ठेव (RD)</option>
-            </select>
-            <input type="number" step="0.1" placeholder="व्याजदर (%)" value={accountForm.interest_rate} onChange={(e) => setAccountForm({ ...accountForm, interest_rate: e.target.value })} style={{ padding: '8px' }} />
-            <input type="number" placeholder="सुरुवातीची जमा रक्कम (₹)" value={accountForm.initial_deposit} onChange={(e) => setAccountForm({ ...accountForm, initial_deposit: e.target.value })} style={{ padding: '8px' }} />
-            <button type="submit" style={{ padding: '10px', background: '#28a745', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>खाते उघडा</button>
-          </form>
-          <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr style={{ background: '#28a745', color: 'white' }}><th>खाते क्र.</th><th>सभासद नाव</th><th>प्रकार</th><th>व्याजदर</th><th>शिल्लक (₹)</th></tr></thead>
-            <tbody>{filteredAccounts.map((a) => (<tr key={a.account_id}><td>{a.account_number}</td><td>{a.full_name}</td><td>{a.account_type}</td><td>{a.interest_rate}%</td><td><strong>₹ {a.balance}</strong></td></tr>))}</tbody>
-          </table>
-        </div>
-      )}
+    if (deposit > 0) {
+      await pool.query(
+        `INSERT INTO transactions (account_id, transaction_type, amount, remarks) 
+         VALUES ($1, 'CREDIT', $2, 'खाते उघडताना जमा रक्कम')`,
+        [newAcc.rows[0].account_id, deposit]
+      );
+    }
+    res.status(201).json(newAcc.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
-      {/* टॅब ३: जमा-खर्च व पावती प्रिंट */}
-      {activeTab === 'transactions' && allowedTabs.includes('transactions') && (
-        <div>
-          <form onSubmit={handleTxnSubmit} style={{ display: 'grid', gap: '10px', marginBottom: '25px', background: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
-            <h3>जमा / नावे व्यवहार</h3>
-            <select required value={txnForm.account_id} onChange={(e) => setTxnForm({ ...txnForm, account_id: e.target.value })} style={{ padding: '8px' }}>
-              <option value="">-- खाते निवडा --</option>
-              {accounts.map((a) => (<option key={a.account_id} value={a.account_id}>{a.account_number} - {a.full_name} ({a.account_type}) [शिल्लक: ₹{a.balance}]</option>))}
-            </select>
-            <select value={txnForm.transaction_type} onChange={(e) => setTxnForm({ ...txnForm, transaction_type: e.target.value })} style={{ padding: '8px' }}>
-              <option value="CREDIT">जमा करणे (CREDIT)</option>
-              <option value="DEBIT">पैसे काढणे (DEBIT)</option>
-            </select>
-            <input type="number" placeholder="रक्कम (₹)" required value={txnForm.amount} onChange={(e) => setTxnForm({ ...txnForm, amount: e.target.value })} style={{ padding: '8px' }} />
-            <input type="text" placeholder="शेरा (Remarks)" value={txnForm.remarks} onChange={(e) => setTxnForm({ ...txnForm, remarks: e.target.value })} style={{ padding: '8px' }} />
-            <button type="submit" style={{ padding: '10px', background: '#17a2b8', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>व्यवहार नोंदवा</button>
-          </form>
+// ५. खात्यात जमा / नावे करणे
+app.post('/api/transactions', async (req, res) => {
+  try {
+    const { account_id, transaction_type, amount, payment_mode, collected_by, remarks } = req.body;
+    const amt = parseFloat(amount);
 
-          <h3>अलीकडील २५ व्यवहार</h3>
-          <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ background: '#17a2b8', color: 'white' }}>
-                <th>तारीख</th><th>खाते क्र.</th><th>सभासद</th><th>प्रकार</th><th>रक्कम (₹)</th><th>पावती</th>
-              </tr>
-            </thead>
-            <tbody>
-              {transactions.map((t) => (
-                <tr key={t.transaction_id}>
-                  <td>{new Date(t.transaction_date).toLocaleDateString('mr-IN')}</td>
-                  <td>{t.account_number}</td>
-                  <td>{t.full_name}</td>
-                  <td style={{ color: t.transaction_type === 'CREDIT' ? 'green' : 'red', fontWeight: 'bold' }}>
-                    {t.transaction_type === 'CREDIT' ? 'जमा (+)' : 'नावे (-)'}
-                  </td>
-                  <td>₹ {t.amount}</td>
-                  <td>
-                    <button onClick={() => printReceipt(t)} style={{ padding: '4px 10px', background: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
-                      🖨️ प्रिंट
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+    const accCheck = await pool.query('SELECT balance FROM accounts WHERE account_id = $1', [account_id]);
+    if (accCheck.rows.length === 0) return res.status(404).json({ error: 'खाते सापडले नाही' });
 
-      {/* टॅब ४: कर्ज वाटप व EMI */}
-      {activeTab === 'loans' && allowedTabs.includes('loans') && (
-        <div>
-          {currentUser.role !== 'CASHIER' && (
-            <form onSubmit={handleLoanSubmit} style={{ display: 'grid', gap: '10px', marginBottom: '25px', background: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
-              <h3>नवीन कर्ज वाटप (फक्त Admin / Manager)</h3>
-              <select required value={loanForm.member_id} onChange={(e) => setLoanForm({ ...loanForm, member_id: e.target.value })} style={{ padding: '8px' }}>
-                <option value="">-- कर्जदार सभासद निवडा --</option>
-                {members.map((m) => (<option key={m.member_id} value={m.member_id}>{m.full_name} ({m.mobile_number})</option>))}
-              </select>
-              <select value={loanForm.loan_type} onChange={(e) => setLoanForm({ ...loanForm, loan_type: e.target.value })} style={{ padding: '8px' }}>
-                <option value="PERSONAL">वैयक्तिक कर्ज</option><option value="GOLD">सोने तारण कर्ज</option><option value="VEHICLE">वाहन कर्ज</option><option value="BUSINESS">व्यवसाय कर्ज</option>
-              </select>
-              <input type="number" placeholder="कर्ज रक्कम (₹)" required value={loanForm.principal_amount} onChange={(e) => setLoanForm({ ...loanForm, principal_amount: e.target.value })} style={{ padding: '8px' }} />
-              <input type="number" step="0.1" placeholder="वार्षिक व्याजदर (%)" required value={loanForm.interest_rate} onChange={(e) => setLoanForm({ ...loanForm, interest_rate: e.target.value })} style={{ padding: '8px' }} />
-              <input type="number" placeholder="कालावधी (महिन्यांत)" required value={loanForm.tenure_months} onChange={(e) => setLoanForm({ ...loanForm, tenure_months: e.target.value })} style={{ padding: '8px' }} />
-              <button type="submit" style={{ padding: '10px', background: '#dc3545', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>कर्ज मंजूर करा</button>
-            </form>
-          )}
-          <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ background: '#dc3545', color: 'white' }}>
-                <th>ID</th><th>सभासद</th><th>प्रकार</th><th>मुद्दल</th><th>मासिक EMI</th><th>उरलेली थकबाकी</th><th>कृती</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredLoans.map((l) => (
-                <tr key={l.loan_id}>
-                  <td>#{l.loan_id}</td><td>{l.full_name}</td><td>{l.loan_type}</td><td>₹ {l.principal_amount}</td><td><strong>₹ {l.emi_amount}</strong></td>
-                  <td style={{ color: '#dc3545', fontWeight: 'bold' }}>₹ {l.remaining_balance}</td>
-                  <td>{l.status === 'ONGOING' ? <button onClick={() => handlePayEmi(l)} style={{ padding: '5px 10px', background: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>हप्ता जमा करा</button> : <span style={{ color: 'green', fontWeight: 'bold' }}>पूर्ण</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {/* टॅब: रोजकीर्द (Day Book) */}
-      {activeTab === 'daybook' && allowedTabs.includes('daybook') && (
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', background: '#f4f4f4', padding: '15px', borderRadius: '8px', marginBottom: '20px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <label><strong>तारीख निवडा:</strong></label>
-              <input
-                type="date"
-                value={daybookDate}
-                onChange={(e) => setDaybookDate(e.target.value)}
-                style={{ padding: '8px', borderRadius: '5px', border: '1px solid #ccc' }}
-              />
-            </div>
-            <button onClick={printDaybook} style={{ padding: '10px 16px', background: '#28a745', color: 'white', border: 'none', borderRadius: '5px', fontWeight: 'bold', cursor: 'pointer' }}>
-              🖨️ Day Book प्रिंट काढा
-            </button>
-          </div>
+    const currentBalance = parseFloat(accCheck.rows[0].balance);
+    if (transaction_type === 'DEBIT' && currentBalance < amt) {
+      return res.status(400).json({ error: 'खात्यात पुरेशी शिल्लक नाही!' });
+    }
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '20px' }}>
-            <div style={{ background: '#28a745', color: 'white', padding: '14px', borderRadius: '8px' }}>
-              <div style={{ fontSize: '13px' }}>एकूण जमा (Total Credit)</div>
-              <div style={{ fontSize: '22px', fontWeight: 'bold' }}>₹ {dayCredit.toLocaleString('en-IN')}</div>
-            </div>
-            <div style={{ background: '#dc3545', color: 'white', padding: '14px', borderRadius: '8px' }}>
-              <div style={{ fontSize: '13px' }}>एकूण नावे (Total Debit)</div>
-              <div style={{ fontSize: '22px', fontWeight: 'bold' }}>₹ {dayDebit.toLocaleString('en-IN')}</div>
-            </div>
-            <div style={{ background: '#007bff', color: 'white', padding: '14px', borderRadius: '8px' }}>
-              <div style={{ fontSize: '13px' }}>निव्वळ शिल्लक (Net Cash)</div>
-              <div style={{ fontSize: '22px', fontWeight: 'bold' }}>₹ {(dayCredit - dayDebit).toLocaleString('en-IN')}</div>
-            </div>
-          </div>
+    const newBalance = transaction_type === 'CREDIT' ? currentBalance + amt : currentBalance - amt;
+    await pool.query('UPDATE accounts SET balance = $1 WHERE account_id = $2', [newBalance, account_id]);
+    const txn = await pool.query(
+      `INSERT INTO transactions (account_id, transaction_type, amount, payment_mode, collected_by, remarks) 
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+      [account_id, transaction_type, amt, payment_mode || 'CASH', collected_by, remarks]
+    );
+    res.status(201).json({ transaction: txn.rows[0], newBalance });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+// ६. अलीकडील सर्व व्यवहार मिळवणे
+app.get('/api/transactions', async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT t.*, a.account_number, a.account_type, m.full_name 
+      FROM transactions t
+      JOIN accounts a ON t.account_id = a.account_id
+      JOIN members m ON a.member_id = m.member_id
+      ORDER BY t.transaction_id DESC LIMIT 25
+    `);
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
-          <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ background: '#343a40', color: 'white' }}>
-                <th>अ.क्र.</th><th>खाते क्र.</th><th>सभासद नाव</th><th>तपशील</th><th>जमा (Credit)</th><th>नावे (Debit)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {daybookList.length === 0 ? (
-                <tr><td colSpan="6" style={{ textAlign: 'center', padding: '15px' }}>या तारखेला कोणताही व्यवहार झालेला नाही.</td></tr>
-              ) : (
-                daybookList.map((t, index) => (
-                  <tr key={t.transaction_id}>
-                    <td>{index + 1}</td>
-                    <td>{t.account_number}</td>
-                    <td>{t.full_name}</td>
-                    <td>{t.remarks || t.account_type}</td>
-                    <td style={{ color: 'green', fontWeight: 'bold' }}>{t.transaction_type === 'CREDIT' ? `₹ ${t.amount}` : '-'}</td>
-                    <td style={{ color: 'red', fontWeight: 'bold' }}>{t.transaction_type === 'DEBIT' ? `₹ ${t.amount}` : '-'}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {/* टॅब ५: स्टाफ मॅनेजमेंट (फक्त Admin साठी) */}
-      {activeTab === 'staff' && currentUser.role === 'ADMIN' && (
-        <div>
-          <form onSubmit={handleStaffSubmit} style={{ display: 'grid', gap: '10px', marginBottom: '25px', background: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
-            <h3>नवीन स्टाफ लॉगिन तयार करा (Manager / Clerk / Cashier)</h3>
-            <input type="text" placeholder="कर्मचाऱ्याचे पूर्ण नाव" required value={staffForm.full_name} onChange={(e) => setStaffForm({ ...staffForm, full_name: e.target.value })} style={{ padding: '8px' }} />
-            <input type="text" placeholder="युजरनेम (Username)" required value={staffForm.username} onChange={(e) => setStaffForm({ ...staffForm, username: e.target.value })} style={{ padding: '8px' }} />
-            <input type="text" placeholder="पासवर्ड (Password)" required value={staffForm.password} onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })} style={{ padding: '8px' }} />
-            <select value={staffForm.role} onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value })} style={{ padding: '8px' }}>
-              <option value="MANAGER">Manager (व्यवस्थापक)</option>
-              <option value="CLERK">Clerk (लिपिक)</option>
-              <option value="CASHIER">Cashier (रोखपाल)</option>
-              <option value="ADMIN">Admin (प्रशासक)</option>
-            </select>
-            <button type="submit" style={{ padding: '10px', background: '#343a40', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>स्टाफ युजर तयार करा</button>
-          </form>
+// ७. सर्व कर्जांची यादी (Loans) मिळवणे
+app.get('/api/loans', async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT l.*, m.full_name, m.mobile_number 
+      FROM loans l 
+      JOIN members m ON l.member_id = m.member_id 
+      ORDER BY l.loan_id DESC
+    `);
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
-          <h3>नोंदणीकृत स्टाफ यादी</h3>
-          <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ background: '#343a40', color: 'white' }}>
-                <th>ID</th><th>कर्मचारी नाव</th><th>युजरनेम</th><th>पद (Role)</th><th>कृती</th>
-              </tr>
-            </thead>
-            <tbody>
-              {staffUsers.map((u) => (
-                <tr key={u.user_id}>
-                  <td>{u.user_id}</td>
-                  <td>{u.full_name}</td>
-                  <td>{u.username}</td>
-                  <td><strong>{u.role}</strong></td>
-                  <td>
-                    {u.user_id !== currentUser.user_id && (
-                      <button onClick={() => handleDeleteStaff(u.user_id)} style={{ padding: '4px 10px', background: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
-                        डिलीट
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
+// ८. नवीन कर्ज वाटप (Loan Sanction) आणि EMI गणना
+app.post('/api/loans', async (req, res) => {
+  try {
+    const { member_id, loan_type, principal_amount, interest_rate, tenure_months } = req.body;
+    const P = parseFloat(principal_amount);
+    const annualRate = parseFloat(interest_rate);
+    const n = parseInt(tenure_months);
+    const r = annualRate / 12 / 100;
 
-export default App;
+    const emi = r > 0 ? (P * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1) : P / n;
+    const emiRounded = Math.round(emi * 100) / 100;
+
+    const newLoan = await pool.query(
+      `INSERT INTO loans (member_id, loan_type, principal_amount, interest_rate, tenure_months, emi_amount, remaining_balance) 
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+      [member_id, loan_type, P, annualRate, n, emiRounded, P]
+    );
+    res.status(201).json(newLoan.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ९. कर्जाचा हप्ता (EMI) जमा करणे
+app.post('/api/loans/:id/pay', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { payment_amount } = req.body;
+    const payAmt = parseFloat(payment_amount);
+
+    const loanRes = await pool.query('SELECT remaining_balance FROM loans WHERE loan_id = $1', [id]);
+    if (loanRes.rows.length === 0) return res.status(404).json({ error: 'कर्ज खाते सापडले नाही' });
+
+    const currentRem = parseFloat(loanRes.rows[0].remaining_balance);
+    const updatedRem = Math.max(0, currentRem - payAmt);
+    const newStatus = updatedRem === 0 ? 'CLOSED' : 'ONGOING';
+
+    await pool.query(
+      'UPDATE loans SET remaining_balance = $1, status = $2 WHERE loan_id = $3',
+      [updatedRem, newStatus, id]
+    );
+    res.json({ message: 'हप्ता यशस्वीरित्या जमा झाला!', remaining_balance: updatedRem, status: newStatus });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// १०. लॉगिन API (Admin, Manager, Clerk, Cashier)
+app.post('/api/login', async (req, res) => {
+  try {
+    const { username, password } = req.body;
+    const result = await pool.query(
+      'SELECT user_id, full_name, username, role FROM users WHERE username = $1 AND password = $2',
+      [username, password]
+    );
+    if (result.rows.length === 0) {
+      return res.status(401).json({ error: 'चुकीचे युजरनेम किंवा पासवर्ड!' });
+    }
+    res.json({ user: result.rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ११. सर्व स्टाफ युजर्सची यादी मिळवणे (फक्त Admin साठी)
+app.get('/api/users', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT user_id, full_name, username, role FROM users ORDER BY user_id ASC');
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// १२. नवीन स्टाफ युजर तयार करणे (Manager / Clerk / Cashier)
+app.post('/api/users', async (req, res) => {
+  try {
+    const { full_name, username, password, role } = req.body;
+    const newUser = await pool.query(
+      'INSERT INTO users (full_name, username, password, role) VALUES ($1, $2, $3, $4) RETURNING user_id, full_name, username, role',
+      [full_name, username, password, role]
+    );
+    res.status(201).json(newUser.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: 'हे युजरनेम आधीच अस्तित्वात आहे!' });
+  }
+});
+
+// १३. स्टाफ युजर डिलीट करणे (फक्त Admin साठी)
+app.delete('/api/users/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    await pool.query('DELETE FROM users WHERE user_id = $1', [id]);
+    res.json({ message: 'स्टाफ युजर डिलीट केला गेला!' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// १४. रोजकीर्द (Day Book) डेटा मिळवणे (भारतीय प्रमाणवेळेनुसार)
+app.get('/api/daybook', async (req, res) => {
+  try {
+    const { date } = req.query; 
+    if (!date) return res.status(400).json({ error: 'तारीख देणे आवश्यक आहे!' });
+
+    const result = await pool.query(
+      `SELECT t.*, a.account_number, a.account_type, m.full_name 
+       FROM transactions t
+       JOIN accounts a ON t.account_id = a.account_id
+       JOIN members m ON a.member_id = m.member_id
+       WHERE (t.transaction_date TIMEZONE 'Asia/Kolkata')::date = $1::date
+       ORDER BY t.transaction_id ASC`,
+      [date]
+    );
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+const PORT = process.env.PORT || 5000;
+app.listen(PORT, () => {
+  console.log(`सावता CBS बॅकएंड सर्व्हर पोर्ट ${PORT} वर सुरू झाला आहे...`);
+});
+    
