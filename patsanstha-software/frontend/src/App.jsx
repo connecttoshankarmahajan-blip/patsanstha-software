@@ -17,6 +17,8 @@ function App() {
   const [loans, setLoans] = useState([]);
   const [staffUsers, setStaffUsers] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [daybookDate, setDaybookDate] = useState(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }));
+
 
   // मासिक रिपोर्ट शोधण्यासाठी फिल्टर स्टेट
   const [monthlyFilter, setMonthlyFilter] = useState(() => {
@@ -270,7 +272,7 @@ function App() {
     w.document.close();
     w.print();
   };
-  const [daybookDate, setDaybookDate] = useState(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }));
+  
   const [daybookList, setDaybookList] = useState([]);
 
   const fetchDaybook = async (selectedDate) => {
@@ -649,7 +651,7 @@ function App() {
             </div>
           )}
 
-          {/* टॅब ५: Daily Reports (रोजकीर्द) */}
+                    {/* टॅब ५: Daily Reports (रोजकीर्द) */}
           {activeTab === 'daybook' && allowedTabs.includes('daybook') && (
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', background: '#f8fafc', padding: '15px', borderRadius: '8px', marginBottom: '20px', border: '1px solid #e2e8f0' }}>
@@ -672,9 +674,12 @@ function App() {
                   ) : (
                     daybookList.map((t, index) => (
                       <tr key={t.transaction_id} style={{ textAlign: 'center' }}>
-                        <td>{index + 1}</td><td>{t.account_number}</td><td style={{ textAlign: 'left' }}>{t.full_name}</td><td style={{ textAlign: 'left' }}>{t.remarks || t.account_type}</td>
-                        <td style={{ color: 'green', fontWeight: 'bold' }}>{'₹ ' + t.amount}</td>
-                        <td style={{ color: 'red', fontWeight: 'bold' }}>{'₹ ' + t.amount}</td>
+                        <td>{index + 1}</td>
+                        <td>{t.account_number}</td>
+                        <td style={{ textAlign: 'left' }}>{t.full_name}</td>
+                        <td style={{ textAlign: 'left' }}>{t.remarks || t.account_type}</td>
+                        <td style={{ color: 'green', fontWeight: 'bold' }}>{t.transaction_type === 'CREDIT' ? '₹ ' + t.amount : '-'}</td>
+                        <td style={{ color: 'red', fontWeight: 'bold' }}>{t.transaction_type === 'DEBIT' ? '₹ ' + t.amount : '-'}</td>
                       </tr>
                     ))
                   )}
@@ -682,6 +687,7 @@ function App() {
               </table>
             </div>
           )}
+
           {/* टॅब ६: Monthly Reports (मासिक रिपोर्ट) */}
           {activeTab === 'monthly_reports' && allowedTabs.includes('monthly_reports') && (
             <div>
