@@ -36,10 +36,10 @@ function App() {
 
   // रोलनुसार उपलब्ध टॅब्स ठरवणे
   const getAllowedTabs = (role) => {
-    if (role === 'ADMIN') return ['members', 'accounts', 'transactions', 'loans', 'staff'];
-    if (role === 'MANAGER') return ['members', 'accounts', 'transactions', 'loans'];
+    if (role === 'ADMIN') return ['members', 'accounts', 'transactions', 'daybook', 'loans', 'staff'];
+    if (role === 'MANAGER') return ['members', 'accounts', 'transactions', 'daybook', 'loans'];
     if (role === 'CLERK') return ['members', 'accounts'];
-    if (role === 'CASHIER') return ['transactions', 'loans'];
+    if (role === 'CASHIER') return ['transactions', 'daybook', 'loans'];
     return [];
   };
 
@@ -215,6 +215,70 @@ function App() {
     w.document.close();
     w.print();
   };
+  // Day Book साठी तारखेनुसार डेटा आणि प्रिंट
+  const [daybookDate, setDaybookDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [daybookList, setDaybookList] = useState([]);
+
+  const fetchDaybook = async (selectedDate) => {
+    try {
+      const res = await axios.get(`${API_URL}/api/daybook?date=${selectedDate}`);
+      setDaybookList(res.data);
+    } catch (err) {
+      console.error('Daybook लोड करताना त्रुटी:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (currentUser && activeTab === 'daybook') {
+      fetchDaybook(daybookDate);
+    }
+  }, [activeTab, daybookDate, currentUser]);
+
+  const dayCredit = daybookList.filter((t) => t.transaction_type === 'CREDIT').reduce((s, t) => s + parseFloat(t.amount), 0);
+  const dayDebit = daybookList.filter((t) => t.transaction_type === 'DEBIT').reduce((s, t) => s + parseFloat(t.amount), 0);
+
+  const printDaybook = () => {
+    const w = window.open('', '_blank', 'width=800,height=600');
+    const rowsHtml = daybookList.map((t, i) => `
+      <tr>
+        <td>${i + 1}</td>
+        <td>${t.account_number}</td>
+        <td>${t.full_name}</td>
+        <td>${t.remarks || t.account_type}</td>
+        <td style="color:green;">${t.transaction_type === 'CREDIT' ? '₹ ' + t.amount : '-'}</td>
+        <td style="color:red;">${t.transaction_type === 'DEBIT' ? '₹ ' + t.amount : '-'}</td>
+      </tr>
+    `).join('');
+
+    w.document.write(`
+      <div style="font-family: sans-serif; padding: 20px;">
+        <h2 style="text-align: center; margin-bottom: 5px;">🏦 नागरी सहकारी पतसंस्था - रोजकीर्द (Day Book)</h2>
+        <p style="text-align: center;"><strong>तारीख:</strong> ${daybookDate}</p>
+        <table border="1" cellpadding="8" style="width: 100%; border-collapse: collapse; text-align: left; font-size: 13px;">
+          <thead>
+            <tr style="background: #eee;">
+              <th>अ.क्र.</th><th>खाते क्र.</th><th>सभासद नाव</th><th>तपशील</th><th>जमा (Credit)</th><th>नावे (Debit)</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+          <tfoot>
+            <tr style="font-weight: bold; background: #f9f9f9;">
+              <td colspan="4" style="text-align: right;">एकूण बेरीज:</td>
+              <td style="color: green;">₹ ${dayCredit.toLocaleString('en-IN')}</td>
+              <td style="color: red;">₹ ${dayDebit.toLocaleString('en-IN')}</td>
+            </tr>
+          </tfoot>
+        </table>
+        <h3 style="text-align: right; margin-top: 15px;">निव्वळ शिल्लक (Net Cash): ₹ ${(dayCredit - dayDebit).toLocaleString('en-IN')}</h3>
+        <p style="margin-top: 40px; display: flex; justify-content: space-between;">
+          <span>कॅशियर सही: ______________</span>
+          <span>मॅनेजर सही: ______________</span>
+        </p>
+      </div>
+    `);
+    w.document.close();
+    w.print();
+  };
 
   // जर लॉगिन केलेले नसेल तर लॉगिन स्क्रीन दाखवा
   if (!currentUser) {
@@ -272,6 +336,7 @@ function App() {
           {allowedTabs.includes('transactions') && <button style={tabStyle('transactions')} onClick={() => setActiveTab('transactions')}>३. पिग्मी / जमा-खर्च</button>}
           {allowedTabs.includes('loans') && <button style={tabStyle('loans')} onClick={() => setActiveTab('loans')}>४. कर्ज वाटप व EMI ({loans.length})</button>}
           {allowedTabs.includes('staff') && <button style={tabStyle('staff')} onClick={() => setActiveTab('staff')}>५. स्टाफ मॅनेजमेंट ({staffUsers.length})</button>}
+          {allowedTabs.includes('daybook') && <button style={tabStyle('daybook')} onClick={() => setActiveTab('daybook')}>📒 रोजकीर्द (Day Book)</button>}
         </div>
         <input type="text" placeholder="🔍 नाव, मोबाईल किंवा खाते क्र. शोधा..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} style={{ padding: '9px 14px', width: '250px', borderRadius: '5px', border: '1px solid #ccc' }} />
       </div>

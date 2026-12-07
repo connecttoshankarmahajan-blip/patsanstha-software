@@ -227,6 +227,26 @@ app.delete('/api/users/:id', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+// १४. Day Book (तारखेनुसार दैनंदिन जमा-खर्च अहवाल)
+app.get('/api/daybook', async (req, res) => {
+  try {
+    const { date } = req.query; // YYYY-MM-DD
+    const targetDate = date || new Date().toISOString().split('T')[0];
+
+    const result = await pool.query(`
+      SELECT t.*, a.account_number, a.account_type, m.full_name 
+      FROM transactions t
+      JOIN accounts a ON t.account_id = a.account_id
+      JOIN members m ON a.member_id = m.member_id
+      WHERE DATE(t.transaction_date AT TIME ZONE 'Asia/Kolkata') = $1
+      ORDER BY t.transaction_id ASC
+    `, [targetDate]);
+
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
