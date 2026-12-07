@@ -177,6 +177,46 @@ app.post('/api/loans/:id/pay', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+// १०. लॉगिन API (Admin, Manager, Clerk, Cashier)
+app.post('/api/login', async (req, res) => {
+  try {
+    const { username, password } = req.body;
+    const result = await pool.query(
+      'SELECT user_id, full_name, username, role FROM users WHERE username = $1 AND password = $2',
+      [username, password]
+    );
+    if (result.rows.length === 0) {
+      return res.status(401).json({ error: 'चुकीचे युजरनेम किंवा पासवर्ड!' });
+    }
+    res.json({ user: result.rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ११. सर्व स्टाफ युजर्सची यादी मिळवणे (फक्त Admin साठी)
+app.get('/api/users', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT user_id, full_name, username, role FROM users ORDER BY user_id ASC');
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// १२. नवीन स्टाफ युजर तयार करणे (Manager / Clerk / Cashier)
+app.post('/api/users', async (req, res) => {
+  try {
+    const { full_name, username, password, role } = req.body;
+    const newUser = await pool.query(
+      'INSERT INTO users (full_name, username, password, role) VALUES ($1, $2, $3, $4) RETURNING user_id, full_name, username, role',
+      [full_name, username, password, role]
+    );
+    res.status(201).json(newUser.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: 'हे युजरनेम आधीच अस्तित्वात आहे!' });
+  }
+});
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {

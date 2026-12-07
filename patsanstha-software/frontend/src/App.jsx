@@ -4,30 +4,47 @@ import axios from 'axios';
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 function App() {
-  const [activeTab, setActiveTab] = useState('members');
+  const [currentUser, setCurrentUser] = useState(() => {
+    const saved = localStorage.getItem('patsanstha_user');
+    return saved ? JSON.parse(saved) : null;
+  });
+
+  const [loginForm, setLoginForm] = useState({ username: '', password: '' });
+  const [activeTab, setActiveTab] = useState('');
   const [members, setMembers] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [loans, setLoans] = useState([]);
+  const [staffUsers, setStaffUsers] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
 
   const [memberForm, setMemberForm] = useState({
     full_name: '', mobile_number: '', aadhaar_last4: '', pan_number: '', address: '', share_capital: ''
   });
-
   const [accountForm, setAccountForm] = useState({
     member_id: '', account_type: 'PIGMY', interest_rate: '6.0', initial_deposit: ''
   });
-
   const [txnForm, setTxnForm] = useState({
     account_id: '', transaction_type: 'CREDIT', amount: '', payment_mode: 'CASH', collected_by: '', remarks: ''
   });
-
   const [loanForm, setLoanForm] = useState({
     member_id: '', loan_type: 'PERSONAL', principal_amount: '', interest_rate: '12.0', tenure_months: '12'
   });
+  const [staffForm, setStaffForm] = useState({
+    full_name: '', username: '', password: '', role: 'CLERK'
+  });
+
+  // रोलनुसार उपलब्ध टॅब्स ठरवणे
+  const getAllowedTabs = (role) => {
+    if (role === 'ADMIN') return ['members', 'accounts', 'transactions', 'loans', 'staff'];
+    if (role === 'MANAGER') return ['members', 'accounts', 'transactions', 'loans'];
+    if (role === 'CLERK') return ['members', 'accounts'];
+    if (role === 'CASHIER') return ['transactions', 'loans'];
+    return [];
+  };
 
   const fetchAllData = async () => {
+    if (!currentUser) return;
     try {
       const [mRes, aRes, tRes, lRes] = await Promise.all([
         axios.get(`${API_URL}/api/members`),
@@ -39,16 +56,42 @@ function App() {
       setAccounts(aRes.data);
       setTransactions(tRes.data);
       setLoans(lRes.data);
+
+      if (currentUser.role === 'ADMIN') {
+        const uRes = await axios.get(`${API_URL}/api/users`);
+        setStaffUsers(uRes.data);
+      }
     } catch (err) {
       console.error('डेटा लोड करताना त्रुटी:', err);
     }
   };
 
   useEffect(() => {
-    fetchAllData();
-  }, []);
+    if (currentUser) {
+      const allowed = getAllowedTabs(currentUser.role);
+      if (!allowed.includes(activeTab)) {
+        setActiveTab(allowed[0]);
+      }
+      fetchAllData();
+    }
+  }, [currentUser]);
 
-  // डॅशबोर्ड हिशोब
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await axios.post(`${API_URL}/api/login`, loginForm);
+      setCurrentUser(res.data.user);
+      localStorage.setItem('patsanstha_user', JSON.stringify(res.data.user));
+      setLoginForm({ username: '', password: '' });
+    } catch (err) {
+      alert(err.response?.data?.error || 'लॉगिन अयशस्वी!');
+    }
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
+    localStorage.removeItem('patsanstha_user');
+  };// डॅशबोर्ड हिशोब
   const totalShareCapital = members.reduce((sum, m) => sum + parseFloat(m.share_capital || 0), 0);
   const totalDeposits = accounts.reduce((sum, a) => sum + parseFloat(a.balance || 0), 0);
   const totalLoanBalance = loans.reduce((sum, l) => sum + parseFloat(l.remaining_balance || 0), 0);
@@ -97,7 +140,7 @@ function App() {
     try {
       await axios.post(`${API_URL}/api/transactions`, txnForm);
       alert('व्यवहार यशस्वीरित्या पूर्ण झाला!');
-      setTxnForm({ account_id: '', transaction_type: 'CREDIT', amount: '', payment_mode: 'CASH', collected_by: '', remarks: '' });
+      setTxnForm({ account_id: '', transaction_type: 'CREDIT', amount: '', payment_mode: 'CASH', collected_by: currentUser.full_name, remarks: '' });
       fetchAllData();
     } catch (err) {
       alert(err.response?.data?.error || 'व्यवहार अयशस्वी!');
@@ -126,71 +169,82 @@ function App() {
     } catch (err) {
       alert('हप्ता जमा करताना त्रुटी आली!');
     }
-  };const cardStyle = (bg) => ({
-    background: bg,
-    color: 'white',
-    padding: '16px',
-    borderRadius: '10px',
-    boxShadow: '0 2px 6px rgba(0,0,0,0.1)'
-  });
+  };
 
+  const handleStaffSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await axios.post(`${API_URL}/api/users`, staffForm);
+      alert('नवीन स्टाफ युजर यशस्वीरित्या तयार केला गेला!');
+      setStaffForm({ full_name: '', username: '', password: '', role: 'CLERK' });
+      fetchAllData();
+    } catch (err) {
+      alert(err.response?.data?.error || 'युजर तयार करताना त्रुटी!');
+    }
+  };
+
+  // जर लॉगिन केलेले नसेल तर लॉगिन स्क्रीन दाखवा
+  if (!currentUser) {
+    return (
+      <div style={{ maxWidth: '400px', margin: '80px auto', padding: '30px', border: '1px solid #ddd', borderRadius: '10px', fontFamily: 'sans-serif', boxShadow: '0 4px 10px rgba(0,0,0,0.1)' }}>
+        <h2 style={{ textAlign: 'center', marginBottom: '20px' }}>🏦 पतसंस्था स्टाफ लॉगिन</h2>
+        <form onSubmit={handleLogin} style={{ display: 'grid', gap: '15px' }}>
+          <input type="text" placeholder="युजरनेम (Username)" required value={loginForm.username} onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })} style={{ padding: '10px', borderRadius: '5px', border: '1px solid #ccc' }} />
+          <input type="password" placeholder="पासवर्ड (Password)" required value={loginForm.password} onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })} style={{ padding: '10px', borderRadius: '5px', border: '1px solid #ccc' }} />
+          <button type="submit" style={{ padding: '12px', background: '#007bff', color: 'white', border: 'none', borderRadius: '5px', fontWeight: 'bold', cursor: 'pointer' }}>लॉगिन करा</button>
+        </form>
+        <p style={{ fontSize: '12px', color: '#666', marginTop: '15px', textAlign: 'center' }}>
+          Default Admin: <strong>admin</strong> / <strong>admin123</strong>
+        </p>
+      </div>
+    );
+  }
+
+  const allowedTabs = getAllowedTabs(currentUser.role);
+  const cardStyle = (bg) => ({ background: bg, color: 'white', padding: '16px', borderRadius: '10px' });
   const tabStyle = (tab) => ({
-    padding: '10px 16px',
-    cursor: 'pointer',
+    padding: '10px 16px', cursor: 'pointer',
     background: activeTab === tab ? '#007bff' : '#e0e0e0',
     color: activeTab === tab ? 'white' : '#333',
-    border: 'none',
-    borderRadius: '5px',
-    fontWeight: 'bold'
-  });
-
-  return (
+    border: 'none', borderRadius: '5px', fontWeight: 'bold'
+  });return (
     <div style={{ padding: '20px', fontFamily: 'sans-serif', maxWidth: '1100px', margin: 'auto' }}>
-      <h1>🏦 पतसंस्था मॅनेजमेंट सॉफ्टवेअर</h1>
-
-      {/* मुख्य डॅशबोर्ड कार्ड्स (५ कार्ड्स) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px', marginBottom: '25px' }}>
-        <div style={cardStyle('#007bff')}>
-          <div style={{ fontSize: '13px', opacity: 0.9 }}>एकूण सभासद</div>
-          <div style={{ fontSize: '24px', fontWeight: 'bold', marginTop: '5px' }}>{members.length}</div>
-        </div>
-        <div style={cardStyle('#6f42c1')}>
-          <div style={{ fontSize: '13px', opacity: 0.9 }}>एकूण भागभांडवल</div>
-          <div style={{ fontSize: '24px', fontWeight: 'bold', marginTop: '5px' }}>₹ {totalShareCapital.toLocaleString('en-IN')}</div>
-        </div>
-        <div style={cardStyle('#28a745')}>
-          <div style={{ fontSize: '13px', opacity: 0.9 }}>एकूण ठेवी शिल्लक</div>
-          <div style={{ fontSize: '24px', fontWeight: 'bold', marginTop: '5px' }}>₹ {totalDeposits.toLocaleString('en-IN')}</div>
-        </div>
-        <div style={cardStyle('#dc3545')}>
-          <div style={{ fontSize: '13px', opacity: 0.9 }}>एकूण कर्ज थकबाकी</div>
-          <div style={{ fontSize: '24px', fontWeight: 'bold', marginTop: '5px' }}>₹ {totalLoanBalance.toLocaleString('en-IN')}</div>
-        </div>
-        <div style={cardStyle('#fd7e14')}>
-          <div style={{ fontSize: '13px', opacity: 0.9 }}>आजची जमा रक्कम</div>
-          <div style={{ fontSize: '24px', fontWeight: 'bold', marginTop: '5px' }}>₹ {todayCollection.toLocaleString('en-IN')}</div>
+      {/* वरचा हेडर आणि लॉगआउट */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
+        <h1 style={{ margin: 0 }}>🏦 पतसंस्था मॅनेजमेंट सॉफ्टवेअर</h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <span style={{ background: '#e9ecef', padding: '6px 12px', borderRadius: '20px', fontSize: '14px' }}>
+            👤 {currentUser.full_name} (<strong>{currentUser.role}</strong>)
+          </span>
+          <button onClick={handleLogout} style={{ padding: '8px 14px', background: '#dc3545', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>
+            लॉगआउट
+          </button>
         </div>
       </div>
 
-      {/* नेव्हिगेशन टॅब्स आणि सर्च बार */}
+      {/* डॅशबोर्ड कार्ड्स */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px', marginBottom: '25px' }}>
+        <div style={cardStyle('#007bff')}><div style={{ fontSize: '13px' }}>एकूण सभासद</div><div style={{ fontSize: '24px', fontWeight: 'bold' }}>{members.length}</div></div>
+        <div style={cardStyle('#6f42c1')}><div style={{ fontSize: '13px' }}>एकूण भागभांडवल</div><div style={{ fontSize: '24px', fontWeight: 'bold' }}>₹ {totalShareCapital.toLocaleString('en-IN')}</div></div>
+        <div style={cardStyle('#28a745')}><div style={{ fontSize: '13px' }}>एकूण ठेवी शिल्लक</div><div style={{ fontSize: '24px', fontWeight: 'bold' }}>₹ {totalDeposits.toLocaleString('en-IN')}</div></div>
+        <div style={cardStyle('#dc3545')}><div style={{ fontSize: '13px' }}>एकूण कर्ज थकबाकी</div><div style={{ fontSize: '24px', fontWeight: 'bold' }}>₹ {totalLoanBalance.toLocaleString('en-IN')}</div></div>
+        <div style={cardStyle('#fd7e14')}><div style={{ fontSize: '13px' }}>आजची जमा रक्कम</div><div style={{ fontSize: '24px', fontWeight: 'bold' }}>₹ {todayCollection.toLocaleString('en-IN')}</div></div>
+      </div>
+
+      {/* रोलनुसार टॅब्स आणि सर्च बार */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '20px' }}>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button style={tabStyle('members')} onClick={() => setActiveTab('members')}>१. सभासद ({members.length})</button>
-          <button style={tabStyle('accounts')} onClick={() => setActiveTab('accounts')}>२. ठेव खाती ({accounts.length})</button>
-          <button style={tabStyle('transactions')} onClick={() => setActiveTab('transactions')}>३. पिग्मी / जमा-खर्च</button>
-          <button style={tabStyle('loans')} onClick={() => setActiveTab('loans')}>४. कर्ज वाटप व EMI ({loans.length})</button>
+          {allowedTabs.includes('members') && <button style={tabStyle('members')} onClick={() => setActiveTab('members')}>१. सभासद ({members.length})</button>}
+          {allowedTabs.includes('accounts') && <button style={tabStyle('accounts')} onClick={() => setActiveTab('accounts')}>२. ठेव खाती ({accounts.length})</button>}
+          {allowedTabs.includes('transactions') && <button style={tabStyle('transactions')} onClick={() => setActiveTab('transactions')}>३. पिग्मी / जमा-खर्च</button>}
+          {allowedTabs.includes('loans') && <button style={tabStyle('loans')} onClick={() => setActiveTab('loans')}>४. कर्ज वाटप व EMI ({loans.length})</button>}
+          {allowedTabs.includes('staff') && <button style={tabStyle('staff')} onClick={() => setActiveTab('staff')}>५. स्टाफ मॅनेजमेंट ({staffUsers.length})</button>}
         </div>
-        <input
-          type="text"
-          placeholder="🔍 नाव, मोबाईल किंवा खाते क्र. शोधा..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          style={{ padding: '9px 14px', width: '260px', borderRadius: '5px', border: '1px solid #ccc' }}
-        />
+        <input type="text" placeholder="🔍 नाव, मोबाईल किंवा खाते क्र. शोधा..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} style={{ padding: '9px 14px', width: '250px', borderRadius: '5px', border: '1px solid #ccc' }} />
       </div>
 
-      {/* टॅब १: सभासद नोंदणी */}
-      {activeTab === 'members' && (
+      {/* टॅब १: सभासद */}
+      {activeTab === 'members' && allowedTabs.includes('members') && (
         <div>
           <form onSubmit={handleMemberSubmit} style={{ display: 'grid', gap: '10px', marginBottom: '25px', background: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
             <h3>नवीन सभासद नोंदणी</h3>
@@ -202,91 +256,54 @@ function App() {
             <input type="number" placeholder="भागभांडवल रक्कम (₹)" value={memberForm.share_capital} onChange={(e) => setMemberForm({ ...memberForm, share_capital: e.target.value })} style={{ padding: '8px' }} />
             <button type="submit" style={{ padding: '10px', background: '#007bff', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>सभासद जतन करा</button>
           </form>
-
           <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ background: '#007bff', color: 'white' }}>
-                <th>ID</th><th>नाव</th><th>मोबाईल</th><th>पत्ता</th><th>भागभांडवल (₹)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredMembers.map((m) => (
-                <tr key={m.member_id}>
-                  <td>{m.member_id}</td><td>{m.full_name}</td><td>{m.mobile_number}</td><td>{m.address}</td><td>₹ {m.share_capital}</td>
-                </tr>
-              ))}
-            </tbody>
+            <thead><tr style={{ background: '#007bff', color: 'white' }}><th>ID</th><th>नाव</th><th>मोबाईल</th><th>पत्ता</th><th>भागभांडवल (₹)</th></tr></thead>
+            <tbody>{filteredMembers.map((m) => (<tr key={m.member_id}><td>{m.member_id}</td><td>{m.full_name}</td><td>{m.mobile_number}</td><td>{m.address}</td><td>₹ {m.share_capital}</td></tr>))}</tbody>
           </table>
         </div>
       )}
 
-      {/* टॅब २: नवीन खाते उघडणे */}
-      {activeTab === 'accounts' && (
+      {/* टॅब २: ठेव खाती */}
+      {activeTab === 'accounts' && allowedTabs.includes('accounts') && (
         <div>
           <form onSubmit={handleAccountSubmit} style={{ display: 'grid', gap: '10px', marginBottom: '25px', background: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
-            <h3>सभासदाचे नवीन खाते उघडा (Savings / Pigmy / FD)</h3>
+            <h3>नवीन खाते उघडा</h3>
             <select required value={accountForm.member_id} onChange={(e) => setAccountForm({ ...accountForm, member_id: e.target.value })} style={{ padding: '8px' }}>
               <option value="">-- सभासद निवडा --</option>
-              {members.map((m) => (
-                <option key={m.member_id} value={m.member_id}>{m.full_name} ({m.mobile_number})</option>
-              ))}
+              {members.map((m) => (<option key={m.member_id} value={m.member_id}>{m.full_name} ({m.mobile_number})</option>))}
             </select>
             <select value={accountForm.account_type} onChange={(e) => setAccountForm({ ...accountForm, account_type: e.target.value })} style={{ padding: '8px' }}>
-              <option value="PIGMY">पिग्मी खाते (Pigmy Daily Collection)</option>
-              <option value="SAVINGS">बचत खाते (Savings)</option>
-              <option value="FD">मुदत ठेव (Fixed Deposit)</option>
-              <option value="RD">आवर्ती ठेव (Recurring Deposit)</option>
+              <option value="PIGMY">पिग्मी खाते (Pigmy)</option><option value="SAVINGS">बचत खाते (Savings)</option><option value="FD">मुदत ठेव (FD)</option><option value="RD">आवर्ती ठेव (RD)</option>
             </select>
             <input type="number" step="0.1" placeholder="व्याजदर (%)" value={accountForm.interest_rate} onChange={(e) => setAccountForm({ ...accountForm, interest_rate: e.target.value })} style={{ padding: '8px' }} />
             <input type="number" placeholder="सुरुवातीची जमा रक्कम (₹)" value={accountForm.initial_deposit} onChange={(e) => setAccountForm({ ...accountForm, initial_deposit: e.target.value })} style={{ padding: '8px' }} />
             <button type="submit" style={{ padding: '10px', background: '#28a745', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>खाते उघडा</button>
           </form>
-
           <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ background: '#28a745', color: 'white' }}>
-                <th>खाते क्र.</th><th>सभासद नाव</th><th>प्रकार</th><th>व्याजदर</th><th>शिल्लक रक्कम (₹)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredAccounts.map((a) => (
-                <tr key={a.account_id}>
-                  <td>{a.account_number}</td><td>{a.full_name}</td><td>{a.account_type}</td><td>{a.interest_rate}%</td><td><strong>₹ {a.balance}</strong></td>
-                </tr>
-              ))}
-            </tbody>
+            <thead><tr style={{ background: '#28a745', color: 'white' }}><th>खाते क्र.</th><th>सभासद नाव</th><th>प्रकार</th><th>व्याजदर</th><th>शिल्लक (₹)</th></tr></thead>
+            <tbody>{filteredAccounts.map((a) => (<tr key={a.account_id}><td>{a.account_number}</td><td>{a.full_name}</td><td>{a.account_type}</td><td>{a.interest_rate}%</td><td><strong>₹ {a.balance}</strong></td></tr>))}</tbody>
           </table>
         </div>
       )}
 
-      {/* टॅब ३: दैनंदिन जमा-खर्च */}
-      {activeTab === 'transactions' && (
+      {/* टॅब ३: जमा-खर्च */}
+      {activeTab === 'transactions' && allowedTabs.includes('transactions') && (
         <div>
           <form onSubmit={handleTxnSubmit} style={{ display: 'grid', gap: '10px', marginBottom: '25px', background: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
-            <h3>जमा / नावे व्यवहार (Pigmy & Cash Entry)</h3>
+            <h3>जमा / नावे व्यवहार</h3>
             <select required value={txnForm.account_id} onChange={(e) => setTxnForm({ ...txnForm, account_id: e.target.value })} style={{ padding: '8px' }}>
               <option value="">-- खाते निवडा --</option>
-              {accounts.map((a) => (
-                <option key={a.account_id} value={a.account_id}>{a.account_number} - {a.full_name} ({a.account_type}) [शिल्लक: ₹{a.balance}]</option>
-              ))}
+              {accounts.map((a) => (<option key={a.account_id} value={a.account_id}>{a.account_number} - {a.full_name} ({a.account_type}) [शिल्लक: ₹{a.balance}]</option>))}
             </select>
             <select value={txnForm.transaction_type} onChange={(e) => setTxnForm({ ...txnForm, transaction_type: e.target.value })} style={{ padding: '8px' }}>
-              <option value="CREDIT">जमा करणे (CREDIT / Deposit)</option>
-              <option value="DEBIT">पैसे काढणे (DEBIT / Withdrawal)</option>
+              <option value="CREDIT">जमा करणे (CREDIT)</option><option value="DEBIT">पैसे काढणे (DEBIT)</option>
             </select>
             <input type="number" placeholder="रक्कम (₹)" required value={txnForm.amount} onChange={(e) => setTxnForm({ ...txnForm, amount: e.target.value })} style={{ padding: '8px' }} />
-            <input type="text" placeholder="एजंट / क्लार्कचे नाव" value={txnForm.collected_by} onChange={(e) => setTxnForm({ ...txnForm, collected_by: e.target.value })} style={{ padding: '8px' }} />
-            <input type="text" placeholder="शेरा (Remarks)" value={txnForm.remarks} onChange={(e) => setTxnForm({ ...txnForm, remarks: e.target.value })} style={{ padding: '8px' }} /><button type="submit" style={{ padding: '10px', background: '#17a2b8', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>व्यवहार नोंदवा</button>
+            <input type="text" placeholder="शेरा (Remarks)" value={txnForm.remarks} onChange={(e) => setTxnForm({ ...txnForm, remarks: e.target.value })} style={{ padding: '8px' }} />
+            <button type="submit" style={{ padding: '10px', background: '#17a2b8', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>व्यवहार नोंदवा</button>
           </form>
-
-          <h3>अलीकडील २५ व्यवहार</h3>
           <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ background: '#17a2b8', color: 'white' }}>
-                <th>तारीख</th><th>खाते क्र.</th><th>सभासद</th><th>प्रकार</th><th>रक्कम (₹)</th><th>एजंट</th>
-              </tr>
-            </thead>
-            <tbody>
+            <thead><tr style={{ background: '#17a2b8', color: 'white' }}><th>तारीख</th><th>खाते क्र.</th><th>सभासद</th><th>प्रकार</th><th>रक्कम (₹)</th></tr></thead><tbody>
               {transactions.map((t) => (
                 <tr key={t.transaction_id}>
                   <td>{new Date(t.transaction_date).toLocaleDateString('mr-IN')}</td>
@@ -296,7 +313,6 @@ function App() {
                     {t.transaction_type === 'CREDIT' ? 'जमा (+)' : 'नावे (-)'}
                   </td>
                   <td>₹ {t.amount}</td>
-                  <td>{t.collected_by || '-'}</td>
                 </tr>
               ))}
             </tbody>
@@ -304,33 +320,36 @@ function App() {
         </div>
       )}
 
-      {activeTab === 'loans' && (
+      {/* टॅब ४: कर्ज वाटप व EMI */}
+      {activeTab === 'loans' && allowedTabs.includes('loans') && (
         <div>
-          <form onSubmit={handleLoanSubmit} style={{ display: 'grid', gap: '10px', marginBottom: '25px', background: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
-            <h3>नवीन कर्ज वाटप (Loan Sanction)</h3>
-            <select required value={loanForm.member_id} onChange={(e) => setLoanForm({ ...loanForm, member_id: e.target.value })} style={{ padding: '8px' }}>
-              <option value="">-- कर्जदार सभासद निवडा --</option>
-              {members.map((m) => (
-                <option key={m.member_id} value={m.member_id}>{m.full_name} ({m.mobile_number})</option>
-              ))}
-            </select>
-            <select value={loanForm.loan_type} onChange={(e) => setLoanForm({ ...loanForm, loan_type: e.target.value })} style={{ padding: '8px' }}>
-              <option value="PERSONAL">वैयक्तिक कर्ज (Personal Loan)</option>
-              <option value="GOLD">सोने तारण कर्ज (Gold Loan)</option>
-              <option value="VEHICLE">वाहन कर्ज (Vehicle Loan)</option>
-              <option value="BUSINESS">व्यवसाय कर्ज (Business Loan)</option>
-            </select>
-            <input type="number" placeholder="कर्ज रक्कम / मुद्दल (₹)" required value={loanForm.principal_amount} onChange={(e) => setLoanForm({ ...loanForm, principal_amount: e.target.value })} style={{ padding: '8px' }} />
-            <input type="number" step="0.1" placeholder="वार्षिक व्याजदर (%)" required value={loanForm.interest_rate} onChange={(e) => setLoanForm({ ...loanForm, interest_rate: e.target.value })} style={{ padding: '8px' }} />
-            <input type="number" placeholder="कालावधी (महिन्यांत, उदा. 12, 24)" required value={loanForm.tenure_months} onChange={(e) => setLoanForm({ ...loanForm, tenure_months: e.target.value })} style={{ padding: '8px' }} />
-            <button type="submit" style={{ padding: '10px', background: '#dc3545', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>कर्ज मंजूर करा</button>
-          </form>
+          {currentUser.role !== 'CASHIER' && (
+            <form onSubmit={handleLoanSubmit} style={{ display: 'grid', gap: '10px', marginBottom: '25px', background: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
+              <h3>नवीन कर्ज वाटप (फक्त Admin / Manager)</h3>
+              <select required value={loanForm.member_id} onChange={(e) => setLoanForm({ ...loanForm, member_id: e.target.value })} style={{ padding: '8px' }}>
+                <option value="">-- कर्जदार सभासद निवडा --</option>
+                {members.map((m) => (
+                  <option key={m.member_id} value={m.member_id}>{m.full_name} ({m.mobile_number})</option>
+                ))}
+              </select>
+              <select value={loanForm.loan_type} onChange={(e) => setLoanForm({ ...loanForm, loan_type: e.target.value })} style={{ padding: '8px' }}>
+                <option value="PERSONAL">वैयक्तिक कर्ज</option>
+                <option value="GOLD">सोने तारण कर्ज</option>
+                <option value="VEHICLE">वाहन कर्ज</option>
+                <option value="BUSINESS">व्यवसाय कर्ज</option>
+              </select>
+              <input type="number" placeholder="कर्ज रक्कम (₹)" required value={loanForm.principal_amount} onChange={(e) => setLoanForm({ ...loanForm, principal_amount: e.target.value })} style={{ padding: '8px' }} />
+              <input type="number" step="0.1" placeholder="वार्षिक व्याजदर (%)" required value={loanForm.interest_rate} onChange={(e) => setLoanForm({ ...loanForm, interest_rate: e.target.value })} style={{ padding: '8px' }} />
+              <input type="number" placeholder="कालावधी (महिन्यांत)" required value={loanForm.tenure_months} onChange={(e) => setLoanForm({ ...loanForm, tenure_months: e.target.value })} style={{ padding: '8px' }} />
+              <button type="submit" style={{ padding: '10px', background: '#dc3545', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>कर्ज मंजूर करा</button>
+            </form>
+          )}
 
           <h3>मंजूर कर्जांची यादी व हप्ता वसुली</h3>
           <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ background: '#dc3545', color: 'white' }}>
-                <th>कर्ज ID</th><th>सभासद</th><th>प्रकार</th><th>मुद्दल (₹)</th><th>व्याजदर</th><th>मासिक EMI</th><th>उरलेली थकबाकी</th><th>स्थिती / कृती</th>
+                <th>ID</th><th>सभासद</th><th>प्रकार</th><th>मुद्दल</th><th>मासिक EMI</th><th>उरलेली थकबाकी</th><th>कृती</th>
               </tr>
             </thead>
             <tbody>
@@ -340,7 +359,6 @@ function App() {
                   <td>{l.full_name}</td>
                   <td>{l.loan_type}</td>
                   <td>₹ {l.principal_amount}</td>
-                  <td>{l.interest_rate}%</td>
                   <td><strong>₹ {l.emi_amount}</strong></td>
                   <td style={{ color: '#dc3545', fontWeight: 'bold' }}>₹ {l.remaining_balance}</td>
                   <td>
@@ -352,6 +370,44 @@ function App() {
                       <span style={{ color: 'green', fontWeight: 'bold' }}>पूर्ण (CLOSED)</span>
                     )}
                   </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* टॅब ५: स्टाफ मॅनेजमेंट (फक्त Admin साठी) */}
+      {activeTab === 'staff' && currentUser.role === 'ADMIN' && (
+        <div>
+          <form onSubmit={handleStaffSubmit} style={{ display: 'grid', gap: '10px', marginBottom: '25px', background: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
+            <h3>नवीन स्टाफ लॉगिन तयार करा (Manager / Clerk / Cashier)</h3>
+            <input type="text" placeholder="कर्मचाऱ्याचे पूर्ण नाव" required value={staffForm.full_name} onChange={(e) => setStaffForm({ ...staffForm, full_name: e.target.value })} style={{ padding: '8px' }} />
+            <input type="text" placeholder="युजरनेम (Username)" required value={staffForm.username} onChange={(e) => setStaffForm({ ...staffForm, username: e.target.value })} style={{ padding: '8px' }} />
+            <input type="text" placeholder="पासवर्ड (Password)" required value={staffForm.password} onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })} style={{ padding: '8px' }} />
+            <select value={staffForm.role} onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value })} style={{ padding: '8px' }}>
+              <option value="MANAGER">Manager (व्यवस्थापक)</option>
+              <option value="CLERK">Clerk (लिपिक)</option>
+              <option value="CASHIER">Cashier (रोखपाल)</option>
+              <option value="ADMIN">Admin (प्रशासक)</option>
+            </select>
+            <button type="submit" style={{ padding: '10px', background: '#343a40', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>स्टाफ युजर तयार करा</button>
+          </form>
+
+          <h3>नोंदणीकृत स्टाफ यादी</h3>
+          <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ background: '#343a40', color: 'white' }}>
+                <th>ID</th><th>कर्मचारी नाव</th><th>युजरनेम</th><th>पद (Role)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {staffUsers.map((u) => (
+                <tr key={u.user_id}>
+                  <td>{u.user_id}</td>
+                  <td>{u.full_name}</td>
+                  <td>{u.username}</td>
+                  <td><strong>{u.role}</strong></td>
                 </tr>
               ))}
             </tbody>
