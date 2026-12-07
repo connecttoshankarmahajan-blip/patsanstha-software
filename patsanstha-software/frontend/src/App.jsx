@@ -182,6 +182,39 @@ function App() {
       alert(err.response?.data?.error || 'युजर तयार करताना त्रुटी!');
     }
   };
+  // स्टाफ डिलीट करणे
+  const handleDeleteStaff = async (id) => {
+    if (!window.confirm('तुम्हाला हा स्टाफ युजर कायमचा काढायचा आहे का?')) return;
+    try {
+      await axios.delete(`${API_URL}/api/users/${id}`);
+      alert('स्टाफ युजर काढला गेला!');
+      fetchAllData();
+    } catch (err) {
+      alert('डिलीट करताना त्रुटी आली!');
+    }
+  };
+
+  // पावती प्रिंट (Receipt Print) विंडो उघडणे
+  const printReceipt = (t) => {
+    const w = window.open('', '_blank', 'width=420,height=550');
+    w.document.write(`
+      <div style="font-family: sans-serif; padding: 20px; border: 2px solid #333; max-width: 350px; margin: auto;">
+        <h2 style="text-align: center; margin-bottom: 5px;">🏦 नागरी सहकारी पतसंस्था</h2>
+        <p style="text-align: center; font-size: 12px; margin-top: 0;">व्यवहार पावती (Transaction Receipt)</p>
+        <hr/>
+        <p><strong>पावती क्र.:</strong> #${t.transaction_id}</p>
+        <p><strong>तारीख:</strong> ${new Date(t.transaction_date).toLocaleDateString('mr-IN')}</p>
+        <p><strong>खाते क्र.:</strong> ${t.account_number} (${t.account_type})</p>
+        <p><strong>सभासद नाव:</strong> ${t.full_name}</p>
+        <p><strong>व्यवहार प्रकार:</strong> ${t.transaction_type === 'CREDIT' ? 'जमा (CREDIT)' : 'नावे (DEBIT)'}</p>
+        <h3 style="background: #f4f4f4; padding: 10px; text-align: center;">रक्कम: ₹ ${t.amount}</h3>
+        <hr/>
+        <p style="font-size: 12px; text-align: center; margin-top: 20px;">कॅशियर / क्लार्क सही: ______________</p>
+      </div>
+    `);
+    w.document.close();
+    w.print();
+  };
 
   // जर लॉगिन केलेले नसेल तर लॉगिन स्क्रीन दाखवा
   if (!currentUser) {
@@ -286,7 +319,7 @@ function App() {
         </div>
       )}
 
-      {/* टॅब ३: जमा-खर्च */}
+      {/* टॅब ३: जमा-खर्च व पावती प्रिंट */}
       {activeTab === 'transactions' && allowedTabs.includes('transactions') && (
         <div>
           <form onSubmit={handleTxnSubmit} style={{ display: 'grid', gap: '10px', marginBottom: '25px', background: '#f4f4f4', padding: '20px', borderRadius: '8px' }}>
@@ -296,14 +329,22 @@ function App() {
               {accounts.map((a) => (<option key={a.account_id} value={a.account_id}>{a.account_number} - {a.full_name} ({a.account_type}) [शिल्लक: ₹{a.balance}]</option>))}
             </select>
             <select value={txnForm.transaction_type} onChange={(e) => setTxnForm({ ...txnForm, transaction_type: e.target.value })} style={{ padding: '8px' }}>
-              <option value="CREDIT">जमा करणे (CREDIT)</option><option value="DEBIT">पैसे काढणे (DEBIT)</option>
+              <option value="CREDIT">जमा करणे (CREDIT)</option>
+              <option value="DEBIT">पैसे काढणे (DEBIT)</option>
             </select>
             <input type="number" placeholder="रक्कम (₹)" required value={txnForm.amount} onChange={(e) => setTxnForm({ ...txnForm, amount: e.target.value })} style={{ padding: '8px' }} />
             <input type="text" placeholder="शेरा (Remarks)" value={txnForm.remarks} onChange={(e) => setTxnForm({ ...txnForm, remarks: e.target.value })} style={{ padding: '8px' }} />
             <button type="submit" style={{ padding: '10px', background: '#17a2b8', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>व्यवहार नोंदवा</button>
           </form>
+
+          <h3>अलीकडील २५ व्यवहार</h3>
           <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr style={{ background: '#17a2b8', color: 'white' }}><th>तारीख</th><th>खाते क्र.</th><th>सभासद</th><th>प्रकार</th><th>रक्कम (₹)</th></tr></thead><tbody>
+            <thead>
+              <tr style={{ background: '#17a2b8', color: 'white' }}>
+                <th>तारीख</th><th>खाते क्र.</th><th>सभासद</th><th>प्रकार</th><th>रक्कम (₹)</th><th>पावती</th>
+              </tr>
+            </thead>
+            <tbody>
               {transactions.map((t) => (
                 <tr key={t.transaction_id}>
                   <td>{new Date(t.transaction_date).toLocaleDateString('mr-IN')}</td>
@@ -313,6 +354,11 @@ function App() {
                     {t.transaction_type === 'CREDIT' ? 'जमा (+)' : 'नावे (-)'}
                   </td>
                   <td>₹ {t.amount}</td>
+                  <td>
+                    <button onClick={() => printReceipt(t)} style={{ padding: '4px 10px', background: '#007bff', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+                      🖨️ प्रिंट
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -328,15 +374,10 @@ function App() {
               <h3>नवीन कर्ज वाटप (फक्त Admin / Manager)</h3>
               <select required value={loanForm.member_id} onChange={(e) => setLoanForm({ ...loanForm, member_id: e.target.value })} style={{ padding: '8px' }}>
                 <option value="">-- कर्जदार सभासद निवडा --</option>
-                {members.map((m) => (
-                  <option key={m.member_id} value={m.member_id}>{m.full_name} ({m.mobile_number})</option>
-                ))}
+                {members.map((m) => (<option key={m.member_id} value={m.member_id}>{m.full_name} ({m.mobile_number})</option>))}
               </select>
               <select value={loanForm.loan_type} onChange={(e) => setLoanForm({ ...loanForm, loan_type: e.target.value })} style={{ padding: '8px' }}>
-                <option value="PERSONAL">वैयक्तिक कर्ज</option>
-                <option value="GOLD">सोने तारण कर्ज</option>
-                <option value="VEHICLE">वाहन कर्ज</option>
-                <option value="BUSINESS">व्यवसाय कर्ज</option>
+                <option value="PERSONAL">वैयक्तिक कर्ज</option><option value="GOLD">सोने तारण कर्ज</option><option value="VEHICLE">वाहन कर्ज</option><option value="BUSINESS">व्यवसाय कर्ज</option>
               </select>
               <input type="number" placeholder="कर्ज रक्कम (₹)" required value={loanForm.principal_amount} onChange={(e) => setLoanForm({ ...loanForm, principal_amount: e.target.value })} style={{ padding: '8px' }} />
               <input type="number" step="0.1" placeholder="वार्षिक व्याजदर (%)" required value={loanForm.interest_rate} onChange={(e) => setLoanForm({ ...loanForm, interest_rate: e.target.value })} style={{ padding: '8px' }} />
@@ -344,8 +385,6 @@ function App() {
               <button type="submit" style={{ padding: '10px', background: '#dc3545', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer' }}>कर्ज मंजूर करा</button>
             </form>
           )}
-
-          <h3>मंजूर कर्जांची यादी व हप्ता वसुली</h3>
           <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ background: '#dc3545', color: 'white' }}>
@@ -355,21 +394,9 @@ function App() {
             <tbody>
               {filteredLoans.map((l) => (
                 <tr key={l.loan_id}>
-                  <td>#{l.loan_id}</td>
-                  <td>{l.full_name}</td>
-                  <td>{l.loan_type}</td>
-                  <td>₹ {l.principal_amount}</td>
-                  <td><strong>₹ {l.emi_amount}</strong></td>
+                  <td>#{l.loan_id}</td><td>{l.full_name}</td><td>{l.loan_type}</td><td>₹ {l.principal_amount}</td><td><strong>₹ {l.emi_amount}</strong></td>
                   <td style={{ color: '#dc3545', fontWeight: 'bold' }}>₹ {l.remaining_balance}</td>
-                  <td>
-                    {l.status === 'ONGOING' ? (
-                      <button onClick={() => handlePayEmi(l)} style={{ padding: '5px 10px', background: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
-                        हप्ता जमा करा
-                      </button>
-                    ) : (
-                      <span style={{ color: 'green', fontWeight: 'bold' }}>पूर्ण (CLOSED)</span>
-                    )}
-                  </td>
+                  <td>{l.status === 'ONGOING' ? <button onClick={() => handlePayEmi(l)} style={{ padding: '5px 10px', background: '#28a745', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>हप्ता जमा करा</button> : <span style={{ color: 'green', fontWeight: 'bold' }}>पूर्ण</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -398,7 +425,7 @@ function App() {
           <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ background: '#343a40', color: 'white' }}>
-                <th>ID</th><th>कर्मचारी नाव</th><th>युजरनेम</th><th>पद (Role)</th>
+                <th>ID</th><th>कर्मचारी नाव</th><th>युजरनेम</th><th>पद (Role)</th><th>कृती</th>
               </tr>
             </thead>
             <tbody>
@@ -408,6 +435,13 @@ function App() {
                   <td>{u.full_name}</td>
                   <td>{u.username}</td>
                   <td><strong>{u.role}</strong></td>
+                  <td>
+                    {u.user_id !== currentUser.user_id && (
+                      <button onClick={() => handleDeleteStaff(u.user_id)} style={{ padding: '4px 10px', background: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+                        डिलीट
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

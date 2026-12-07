@@ -217,6 +217,16 @@ app.post('/api/users', async (req, res) => {
     res.status(500).json({ error: 'हे युजरनेम आधीच अस्तित्वात आहे!' });
   }
 });
+// १३. स्टाफ युजर डिलीट करणे (फक्त Admin साठी)
+app.delete('/api/users/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    await pool.query('DELETE FROM users WHERE user_id = $1', [id]);
+    res.json({ message: 'स्टाफ युजर डिलीट केला गेला!' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
