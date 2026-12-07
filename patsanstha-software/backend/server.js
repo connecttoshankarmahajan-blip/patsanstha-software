@@ -230,21 +230,21 @@ app.delete('/api/users/:id', async (req, res) => {
   }
 });
 
-// १४. रोजकीर्द (Day Book) डेटा मिळवणे (भारतीय प्रमाणवेळेनुसार)
+// १४. Day Book (तारखेनुसार दैनंदिन जमा-खर्च अहवाल)
 app.get('/api/daybook', async (req, res) => {
   try {
-    const { date } = req.query; 
-    if (!date) return res.status(400).json({ error: 'तारीख देणे आवश्यक आहे!' });
+    const { date } = req.query; // YYYY-MM-DD
+    const targetDate = date || new Date().toISOString().split('T')[0];
 
-    const result = await pool.query(
-      `SELECT t.*, a.account_number, a.account_type, m.full_name 
-       FROM transactions t
-       JOIN accounts a ON t.account_id = a.account_id
-       JOIN members m ON a.member_id = m.member_id
-       WHERE (t.transaction_date TIMEZONE 'Asia/Kolkata')::date = $1::date
-       ORDER BY t.transaction_id ASC`,
-      [date]
-    );
+    const result = await pool.query(`
+      SELECT t.*, a.account_number, a.account_type, m.full_name 
+      FROM transactions t
+      JOIN accounts a ON t.account_id = a.account_id
+      JOIN members m ON a.member_id = m.member_id
+      WHERE DATE(t.transaction_date AT TIME ZONE 'Asia/Kolkata') = $1
+      ORDER BY t.transaction_id ASC
+    `, [targetDate]);
+
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -253,5 +253,5 @@ app.get('/api/daybook', async (req, res) => {
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
-  console.log( ` CBS बॅकएंड सर्व्हर पोर्ट ${PORT} वर सुरू झाला आहे...`);
+  console.log(`सर्व्हर पोर्ट ${PORT} वर सुरू झाला आहे...`);
 });
