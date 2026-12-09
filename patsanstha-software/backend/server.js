@@ -230,22 +230,58 @@ app.delete('/api/users/:id', async (req, res) => {
   }
 });
 
-// १४. Day Book (तारखेनुसार दैनंदिन जमा-खर्च अहवाल)
+// १४. रोजकीर्द (Day Book) डेटा मिळवणे (Timezone आणि तारीख फॉरमॅट पूर्णपणे फिक्स)
 app.get('/api/daybook', async (req, res) => {
   try {
-    const { date } = req.query; // YYYY-MM-DD
-    const targetDate = date || new Date().toISOString().split('T')[0];
+    const { date } = req.query; 
+    if (!date) return res.status(400).json({ error: 'तारीख देणे आवश्यक आहे!' });
 
-    const result = await pool.query(`
-      SELECT t.*, a.account_number, a.account_type, m.full_name 
-      FROM transactions t
-      JOIN accounts a ON t.account_id = a.account_id
-      JOIN members m ON a.member_id = m.member_id
-      WHERE DATE(t.transaction_date AT TIME ZONE 'Asia/Kolkata') = $1
-      ORDER BY t.transaction_id ASC
-    `, [targetDate]);
-
+    const result = await pool.query(
+      `SELECT t.*, a.account_number, a.account_type, m.full_name 
+       FROM transactions t
+       JOIN accounts a ON t.account_id = a.account_id
+       JOIN members m ON a.member_id = m.member_id
+       WHERE DATE(t.transaction_date AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata') = $1::date
+       ORDER BY t.transaction_id ASC`,
+      [date]
+    );
     res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// १५. व्यवहार (Transaction/Ledger) डिलीट करणे आणि शिल्लक रिव्हर्स करणे (फक्त ADMIN साठी)
+app.delete('/api/transactions/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // १. आधी तो व्यवहार आणि त्याशी संबंधित खाते शोधा
+    const txnCheck = await pool.query('SELECT account_id, transaction_type, amount FROM transactions WHERE transaction_id = $1', [id]);
+    if (txnCheck.rows.length === 0) return res.status(404).json({ error: 'व्यवहार सापडला नाही!' });
+
+    const { account_id, transaction_type, amount } = txnCheck.rows[0];
+    const amt = parseFloat(amount);
+
+    // २. त्या खात्याची सध्याची शिल्लक मिळवा
+    const accCheck = await pool.query('SELECT balance FROM accounts WHERE account_id = $1', [account_id]);
+    if (accCheck.rows.length === 0) return res.status(404).json({ error: 'खाते सापडले नाही!' });
+    
+    const currentBalance = parseFloat(accCheck.rows[0].balance);
+    let newBalance = currentBalance;
+
+    // ३. शिल्लक रिव्हर्स करा (जर जुनी एन्ट्री CREDIT असेल तर वजा करा, DEBIT असेल तर परत जमा करा)
+    if (transaction_type === 'CREDIT') {
+      newBalance = currentBalance - amt;
+    } else if (transaction_type === 'DEBIT') {
+      newBalance = currentBalance + amt;
+    }
+
+    // ४. खात्याची शिल्लक अपडेट करा आणि व्यवहार डिलीट करा
+    await pool.query('UPDATE accounts SET balance = $1 WHERE account_id = $2', [newBalance, account_id]);
+    await pool.query('DELETE FROM transactions WHERE transaction_id = $1', [id]);
+
+    res.json({ message: 'व्यवहार यशस्वीरित्या डिलीट केला आणि शिल्लक रिव्हर्स केली!', newBalance });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -253,5 +289,5 @@ app.get('/api/daybook', async (req, res) => {
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
-  console.log(`सर्व्हर पोर्ट ${PORT} वर सुरू झाला आहे...`);
+  console.log(`सावता CBS बॅकएंड सर्व्हर पोर्ट ${PORT} वर सुरू झाला आहे...`);
 });
