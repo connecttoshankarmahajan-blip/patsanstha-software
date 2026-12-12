@@ -186,7 +186,7 @@ function App() {
         <form onSubmit={handleMockLogin} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div>
             <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#334155', display: 'block', marginBottom: '5px' }}>युजरनेम / ऑपरेटर आयडी टाका:</label>
-            <input type="text" placeholder="उदा. Saroja Vishnu" required value={loginForm.username} onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })} style={{ width: '94%', padding: '10px', borderRadius: '4px', border: '1px solid #cbd5e1', fontSize: '13px' }} />
+            <input type="text" placeholder="उदा. admin" required value={loginForm.username} onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })} style={{ width: '94%', padding: '10px', borderRadius: '4px', border: '1px solid #cbd5e1', fontSize: '13px' }} />
           </div>
 
           <div>
@@ -206,7 +206,7 @@ function App() {
 
           
         <button type="submit" style={{ padding: '12px', background: '#0284c7', color: 'white', border: 'none', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer', fontSize: '14px', marginTop: '10px', boxShadow: '0 2px 4px rgba(2,132,199,0.2)' }}>सुरक्षित लॉगिन करा</button>
-  );  </form></div>
+   </form></div>
      
 )}
 
@@ -216,7 +216,7 @@ return (
     {/* 📁 डाव्या बाजूचा डायनॅमिक सुरक्षा साइडबार */}
     <div style={{ width: '260px', background: '#1e293b', display: 'flex', flexDirection: 'column', boxShadow: '2px 0 8px rgba(0,0,0,0.1)' }}>
       <div style={{ padding: '18px 15px', background: '#0f172a', borderBottom: '1px solid #334155', textAlign: 'center' }}>
-        <h4 style={{ margin: 0, fontSize: '13px', color: '#38bdf8', fontWeight: '700' }}>कोअर बँकिंग डॅशबोर्ड</h4>
+        <h4 style={{ margin: 0, fontSize: '13px', color: '#38bdf8', fontWeight: '700' }}>Bank</h4>
         <small style={{ fontSize: '10px', color: '#94a3b8', display: 'block', marginTop: '2px' }}>हुद्दा: {currentUser.role} Node</small>
       </div>
 
